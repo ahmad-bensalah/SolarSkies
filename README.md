@@ -120,5 +120,4 @@ The data files are not in the repository.
 ## Context
 
 SolarSkies is the data lakehouse project of the Big Data course (third year of
-the engineering cycle in Data Engineering, Faculty of Sciences of Sfax),
-built in a team of two.
+the engineering cycle in Data Engineering, Faculty of Sciences of Sfax).
