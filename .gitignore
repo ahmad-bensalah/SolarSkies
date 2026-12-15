@@ -1,0 +1,9 @@
+.env
+*.key
+__pycache__/
+.venv/
+data/raw/
+chat-export.md
+*.xlsx
+*.csv
+data/
