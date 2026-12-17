@@ -20,7 +20,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run ruff check .
+      - run: uvx ruff@0.17.6 check .   # ruff is not a project dependency: pinned here
       # no .env and no SeaweedFS here: infra tests skip, the rest must pass
       - run: uv run pytest -q -rs
 
