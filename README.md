@@ -21,15 +21,13 @@
 </p>
 
 <p align="center">
-  <a href="#what-it-does">What it does</a>
+  <a href="#a-winter-morning">Scenario</a>
   ·
   <a href="#architecture">Architecture</a>
   ·
-  <a href="#medallion-layers">Layers</a>
+  <a href="#the-layers">Layers</a>
   ·
-  <a href="#the-six-delta-lake-demos">Demos</a>
-  ·
-  <a href="#business-questions">Questions</a>
+  <a href="#operations">Operations</a>
   ·
   <a href="#local-setup">Local setup</a>
   ·
@@ -44,62 +42,117 @@ weather. SolarSkies brings both into one Delta Lake, cleans them through
 bronze, silver and gold, and answers one question: how much did the panels
 produce, and how much should they have produced given the weather?
 
-## What it does
+## A winter morning
 
-1. **Stream:** a Python poller calls the Sungrow iSolarCloud OpenAPI every 5 minutes and publishes readings to Redpanda (topic `pv.raw`). A micro-batch writer appends them to `bronze/pv_live`; a message it cannot parse goes to the dead-letter topic `pv.dead`. Live readings then pass the same quality rules into `silver/pv_live` and reach Gold and the dashboard.
-2. **Batch:** the monthly files `2026-01` to `2026-08` (hourly PV, weather and air quality) load into `bronze/pv_hourly`, one file per batch.
-3. **Clean:** silver deduplicates, types and checks every row against 7 quality rules. Failed rows go to a quarantine table with the rules they broke. A batch with too many quarantined rows is held back from Gold, and the run fails.
-4. **Aggregate:** gold holds three business marts (daily yield, weather vs. PV, performance ratio) and two live marts (hourly live readings, and one daily energy timeline for history and live).
-5. **Analyse:** DuckDB answers 8 business questions in SQL, and Apache Superset shows them as a dashboard.
-6. **Govern:** a lineage log, a quality log and an auto-generated catalog track every table, version and batch. CHECK constraints guard the Silver table, and a GDPR erasure command removes one day from every layer.
+The dashboard shows a performance ratio of 1.69 for January. A 1 kWp plant
+cannot produce more than the sunlight allows, so something is wrong. The
+question is what.
 
-Everything runs on an 8 GB laptop with open-source tools only.
+The gold mart says how the number was built. It comes from a version of
+`silver/pv_hourly`, which came from batch `2026-01` of `bronze/pv_hourly`,
+which came from one named file. The lineage log records every step. The
+quarantine table shows that no row of that month broke a rule, so each
+reading is valid on its own.
+
+The next suspect is the panel angle. Set `PANEL_TILT_DEG` and
+`PANEL_AZIMUTH_DEG`, and the mart also computes `pr_poa`, against the
+radiation on the panel plane instead of on the horizontal sensor. For every
+tilt from 30 to 90 degrees, facing south-east, south or south-west, January
+stays at 1.5 or more. So the angle does not explain it: either the sensor
+reads low in winter, or the plant is bigger than 1 kWp. The question now
+waits for the data owner, in [the data dictionary](docs/data-dictionary.md).
 
 ## Architecture
 
 <p align="center">
-  <img src="docs/architecture.png" alt="SolarSkies architecture: the iSolarCloud API and monthly files feed a Delta Lake on SeaweedFS through bronze, silver and gold, with quarantine, governance logs, DuckDB and Superset" width="900">
+  <img src="docs/architecture.png" alt="SolarSkies pipeline: the iSolarCloud API feeds a poller, Redpanda and a micro-batch writer; monthly files feed a batch loader; both land in bronze, then silver and gold Delta tables on SeaweedFS, which DuckDB and Superset serve. A governance and operations band covers lineage, systemd timers, the batch lock, maintenance, health checks and GDPR erasure." width="900">
 </p>
 
-```mermaid
-flowchart LR
-    api["iSolarCloud OpenAPI<br/>REST, HTTPS"] -->|poll every 5 min| poll["Poller<br/>Python"]
-    poll -->|produce| rp[["Redpanda<br/>topic pv.raw"]]
-    rp -->|consume| mb["Micro-batch writer"]
-    files["Monthly files<br/>2026-01..08"] -->|read| bl["Batch loader<br/>PyArrow"]
-    mb -->|MERGE new readings| live[("Bronze<br/>pv_live")]
-    mb -->|cannot parse| dlq[["Redpanda<br/>topic pv.dead"]]
-    live -->|same rules| slive[("Silver<br/>pv_live")]
-    bl -->|APPEND| bronze[("Bronze<br/>pv_hourly")]
-    bronze -->|MERGE on id| silver[("Silver")]
-    silver -->|rule fails| q[("Quarantine")]
-    silver -->|quality gate,<br/>overwrite by month| gold[("Gold")]
-    slive -->|hourly roll-up| gold
-    gold --> duck["DuckDB SQL"]
-    duck --> sup["Superset"]
-```
+Two paths reach the lake. The **stream** path polls the Sungrow iSolarCloud
+OpenAPI every 5 minutes and publishes each reading to the Redpanda topic
+`pv.raw`. A micro-batch writer merges the readings into `bronze/pv_live`,
+keyed on the device and its timestamp, so a replay adds nothing. A message
+the writer cannot parse goes to `pv.dead`. The **batch** path loads the
+monthly files `2026-01` to `2026-08`, one file per batch, after a contract
+check: one row per hour of the month, no duplicates, nothing outside the
+month.
 
-All Delta tables live on SeaweedFS, an S3-compatible object store that runs in Docker.
-The full design is in [architecture.md](architecture.md), and the editable diagram is
-[docs/architecture.excalidraw](docs/architecture.excalidraw).
+Silver reads only the Bronze partitions it has not seen, plus the batch just
+before each one, for the previous-hour rain value. It types and deduplicates
+every row and checks it against 7 quality rules. A row that fails goes to
+quarantine with the rules it broke. Silver has the Change Data Feed on, so
+Gold knows which months changed, corrections and erasures included. Gold
+rebuilds only those months, in one commit per mart. A month with more than
+20 % of its rows in quarantine is held back from Gold, and the run exits
+with code 2.
 
-## Medallion layers
+All tables are Delta tables on SeaweedFS, an S3-compatible store that runs in
+Docker. The full design is in [architecture.md](architecture.md). The
+diagram's editable source is
+[docs/architecture.excalidraw](docs/architecture.excalidraw); open it at
+excalidraw.com.
+
+## The layers
 
 | Layer | Table | Content | Write mode |
 |---|---|---|---|
-| Bronze | `bronze/pv_hourly` | Raw monthly rows, with `_batch_id`, `_source_file`, `_ingested_at` | APPEND, one partition per batch (idempotent) |
+| Bronze | `bronze/pv_hourly` | Raw monthly rows, with `_batch_id`, `_source_file`, `_ingested_at`, `_site_id` | APPEND, one partition per batch (idempotent) |
 | Bronze | `bronze/pv_live` | Raw live readings from Redpanda | MERGE on `(ps_key, device_time)`, so a replay adds 0 rows |
-| Silver | `silver/pv_hourly` | Typed and deduplicated rows that pass every quality rule | MERGE on `(site_id, ts_utc)`, new rows only |
+| Silver | `silver/pv_hourly` | Typed, deduplicated rows that pass every rule. CHECK constraints, Change Data Feed | MERGE on `(site_id, ts_utc)`, new rows only |
 | Silver | `silver/quarantine` | Rows that fail a rule, with the list of failed rules | MERGE, new rows only |
 | Silver | `silver/dim_site` | One row per plant: location, capacity, inverter | MERGE on `site_id` |
 | Silver | `silver/pv_live`, `silver/quarantine_live` | Live readings that pass (or fail) the same rules | MERGE on `(site_id, ts_utc)`, new rows only |
-| Gold | `gold/daily_yield`, `gold/weather_vs_pv`, `gold/performance_ratio` | Business marts | Overwrite by month, after the quality gate |
+| Gold | `gold/daily_yield`, `gold/weather_vs_pv`, `gold/performance_ratio` | Business marts | One overwrite commit per mart, for the months that changed and passed the gate |
 | Gold | `gold/live_hourly`, `gold/energy_daily` | Live readings per hour; one energy timeline with a `source` column | Overwrite, one commit |
-| Governance | `governance/lineage`, `governance/lineage_stream`, `governance/quality`, `governance/catalog`, `governance/erasure_register` | Who wrote what, from which version; erasures | APPEND (catalog: overwrite) |
+| Governance | `governance/lineage`, `lineage_stream`, `quality`, `catalog`, `health`, `erasure_register` | Who wrote what, from which version; checks; erasures | APPEND (catalog: overwrite) |
+
+`site_id` comes from the data, not from a constant. Each batch carries its
+plant, and each live reading carries the `ps_id` of the plant that sent it.
+
+## Quality and governance
+
+Quality is checked in code, at three points:
+
+1. **Before Bronze.** A batch file must have one row per hour of its month,
+   with no duplicates and nothing outside the month. If not, it is refused.
+2. **In Silver.** 7 rules per row, such as PV power between 0 and 110 % of
+   the plant's capacity, and humidity between 0 and 100 %. CHECK constraints
+   on the table reject impossible values, even from code that skips the
+   rules.
+3. **Before Gold.** A month with more than 20 % of its rows in quarantine is
+   not published (`--max-quarantine-pct` changes the limit). A later run
+   publishes it once it is fixed.
+
+Every write appends a lineage row: the step, the source table and version,
+the target table and version, the batches, the rows and the run id.
+`python -m solarskies.openlineage` exports these rows as OpenLineage run
+events, or sends them to Marquez when `OPENLINEAGE_URL` is set. The catalog is
+generated from the tables themselves, into [docs/catalog.md](docs/catalog.md).
+
+`python -m solarskies.erasure 2026-05-12 --ticket GDPR-1` removes one day
+from every layer, vacuums the old files and records the request in
+`governance/erasure_register`. Add `--dry-run` to see what it would remove.
+
+## Operations
+
+```bash
+deploy/install-units.sh install    # timers: pipeline hourly, maintenance 03:30, health every 10 min
+deploy/install-units.sh stream     # poller and writer as services that restart and survive a reboot
+deploy/install-units.sh status     # the timers and the services
+journalctl --user -u solarskies-pipeline -o cat   # JSON logs, one run_id per run
+```
+
+| Job | What it does |
+|---|---|
+| Batch lock | The pipeline, maintenance and erasure share a file lock (`data/.batch.lock`), so only one batch job writes at a time. delta-rs has no commit lock on S3, so one writer per table is a rule, not a habit. |
+| Maintenance | `python -m solarskies.maintenance` compacts and vacuums the batch tables, with 7 days of retention. The stream writer compacts its own tables once a day. |
+| Health | `python -m solarskies.health` checks the age of the live data (in daylight), the consumer lag, the dead letters, the age of the last batch and the quarantine rate. It appends the result to `governance/health`, exits 1 on an alert, and posts the alerts to `NTFY_URL` when it is set. |
+| Logs | With `SOLARSKIES_LOG_FORMAT=json`, every line is JSON. The pipeline's `run_id` is the same in the logs and in `governance/lineage`. |
 
 ## The six Delta Lake demos
 
 Each demo is one script with one test, and works on its own copy under `demo/`.
+Run them all with `uv run python -m solarskies.demos`.
 
 | # | Demo | What it shows |
 |---|---|---|
@@ -110,14 +163,11 @@ Each demo is one script with one test, and works on its own copy under `demo/`.
 | 5 | Time travel | An older version of a table is read back, then restored |
 | 6 | OPTIMIZE + Z-order | Small files are compacted and ordered by time |
 
-```bash
-uv run python -m solarskies.demos          # all six
-```
-
 ## Business questions
 
-DuckDB answers them on the Gold tables. The SQL is in [`sql/questions/`](sql/questions/),
-and the answers are in [docs/questions.md](docs/questions.md).
+DuckDB answers them on the Gold tables. The SQL is in
+[`sql/questions/`](sql/questions/), and the answers are in
+[docs/questions.md](docs/questions.md).
 
 | # | Question |
 |---|---|
@@ -130,99 +180,141 @@ and the answers are in [docs/questions.md](docs/questions.md).
 | Q7 | How reliable is the data behind each month? |
 | Q8 | How does the performance ratio change over the year? |
 
-<p align="center">
-  <img src="docs/dashboard.png" alt="SolarSkies Superset dashboard with monthly energy, daily yield and data quality charts" width="600">
-</p>
+## Screenshots
 
-## Stack
+<table>
+  <tr>
+    <td valign="top">
+      <b>Superset dashboard</b><br>
+      Monthly energy, daily yield and data quality, with the live readings next to the history.<br><br>
+      <img src="docs/dashboard.png" alt="SolarSkies Superset dashboard with monthly energy, daily yield and data quality charts">
+    </td>
+  </tr>
+</table>
 
-| Role | Tool |
-|---|---|
-| Storage | SeaweedFS 4.48 (S3 API, Docker) |
-| Table format | Delta Lake through `deltalake` 1.6.6 |
-| Processing | Python 3.13, PyArrow 26.0.1, DuckDB 2.0.0 |
-| Stream buffer | Redpanda (Kafka API, no JVM) |
-| Dashboards | Apache Superset with `duckdb-engine` |
-| Packaging | `uv`, with a locked `uv.lock` |
+Rebuild the dashboard with Superset running: `uv run python -m solarskies.dashboard`.
 
 ## Local setup
+
+Python 3.13 with [uv](https://docs.astral.sh/uv/), and Docker with Compose.
 
 ```bash
 git clone https://github.com/ahmad-bensalah/SolarSkies.git
 cd SolarSkies
 cp .env.example .env        # fill in the values (Windows: Copy-Item .env.example .env)
-uv sync                     # Python 3.13 and the pinned stack
-docker compose up -d        # SeaweedFS, S3 on 127.0.0.1:8333
+uv sync
+docker compose up -d        # SeaweedFS
 ```
 
 Then run the pipeline:
 
 ```bash
 uv run python -m solarskies.pipeline --reset   # bronze -> silver -> gold -> catalog
-uv run python -m solarskies.demos              # the six Delta Lake demos
 uv run python -m solarskies.analysis           # 8 questions -> docs/questions.md + DuckDB snapshot
-uv run pytest                                  # 130 tests
-uv run python -m solarskies.erasure 2026-05-12 --ticket GDPR-1 --dry-run   # GDPR erasure of one day
 ```
 
-The pipeline holds back from Gold any batch with more than 20 % of its rows in quarantine and exits
-with code 2 (`--max-quarantine-pct` changes the limit).
+| Service | Address |
+|---|---|
+| SeaweedFS S3 | http://127.0.0.1:8333 |
+| Redpanda (Kafka API) | 127.0.0.1:19092 (profile `stream`) |
+| Apache Superset | http://127.0.0.1:8088 (profile `dashboard`) |
 
-Optional profiles:
+The data files are not in the repository. [deliverables/DATA.md](deliverables/DATA.md)
+explains how to request them and where to put them.
+
+<details>
+<summary>Run the stream and the dashboard</summary>
+
+The stream needs Sungrow iSolarCloud API keys in `.env` (`SUNGROW_*`).
 
 ```bash
-docker compose --profile stream up -d          # + Redpanda, then: scripts/stream.sh start
-docker compose --profile dashboard up -d --build   # + Superset, then: uv run python -m solarskies.dashboard
+docker compose --profile stream up -d          # + Redpanda
+scripts/stream.sh start                        # poller + writer (or: deploy/install-units.sh stream)
+docker compose --profile dashboard up -d --build
+uv run python -m solarskies.dashboard          # builds the 10 charts in Superset
 ```
 
-## Operations
+</details>
 
-```bash
-deploy/install-units.sh install    # timers: pipeline hourly, maintenance 03:30, health every 10 min
-deploy/install-units.sh stream     # poller and writer as services that restart and survive a reboot
-deploy/install-units.sh status     # = systemctl --user list-timers 'solarskies-*' + the services
-journalctl --user -u solarskies-pipeline -o cat | jq .   # JSON logs, one run_id per run
-```
+<details>
+<summary>Run everything on synthetic data</summary>
 
-- **One batch writer at a time.** The pipeline, the maintenance job and the erasure share a file lock
-  (`data/.batch.lock`). The stream writer compacts its own tables once a day.
-- **Maintenance.** `python -m solarskies.maintenance` compacts and vacuums the batch tables (7-day retention).
-- **Health.** `python -m solarskies.health` checks live data age (in daylight), consumer lag, dead letters,
-  the age of the last batch and the quarantine rate, appends the result to `governance/health`, exits 1 on
-  an alert, and posts the alerts to `NTFY_URL` when it is set.
-- **Logs.** `SOLARSKIES_LOG_FORMAT=json` gives one JSON line per message; the pipeline's `run_id` is the same
-  in the logs and in `governance/lineage`.
-- **Incremental and atomic.** Silver reads only the new Bronze partitions (plus the batch before, for the rain
-  lag). Silver has the Change Data Feed on, so Gold rebuilds every month whose rows changed (corrections and
-  erasures included), in one commit per mart.
-- **Lineage export.** `python -m solarskies.openlineage` writes OpenLineage run events, or sends them to
-  Marquez when `OPENLINEAGE_URL` is set.
-- **Panel geometry.** Set `PANEL_TILT_DEG` and `PANEL_AZIMUTH_DEG` and the performance ratio mart also gives
-  `pr_poa`, against the radiation on the panel plane.
-
-Credentials are read from `.env` only, and `.env` is never committed.
-The data files are not in the repository: [deliverables/DATA.md](deliverables/DATA.md)
-explains how to request them and where to put them. Without them, the tests that need
-the data are skipped. To run everything on generated data of the same shape (this is what CI does):
+Without the real files, generate data of the same shape. CI does this.
 
 ```bash
 uv run python scripts/make_synthetic_data.py data/synthetic
 SOLARSKIES_RAW_DIR=data/synthetic SOLARSKIES_SYNTHETIC=1 uv run pytest
 ```
 
-## Repository
+</details>
 
-| Path | Content |
+## Configuration
+
+All settings are in [`.env.example`](.env.example). The ones you are most
+likely to change:
+
+| Variable | Purpose |
 |---|---|
-| `src/solarskies/` | The pipeline: `bronze`, `silver`, `silver_live`, `gold`, `governance`, `erasure`, `analysis`, `pipeline`, `dashboard`, `maintenance`, `health`, `lock`, `logs`, `solar`, `openlineage`, `stream/`, `demos/` |
-| `sql/questions/` | The 8 business questions in SQL |
-| `tests/` | 130 tests, one suite per task; `-m infra` tests skip when SeaweedFS is not reachable, `-m realdata` tests check values of the real files |
-| `.github/workflows/` | CI: lint and unit tests, then the pipeline on SeaweedFS and Redpanda with synthetic data |
-| `docker-compose.yml`, `docker/` | SeaweedFS, Redpanda, Superset |
-| `deploy/` | systemd user units (timers for the batch jobs, services for the stream) and their installer |
-| `docs/` | Architecture, data dictionary, catalog, answers, install guide |
-| `scripts/` | Live stream runner, API checks, and the scripts that rebuild the slides, the video and the guide |
-| `deliverables/` | The three submitted deliverables |
+| `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` | The object store |
+| `REDPANDA_BROKERS` | The stream buffer |
+| `SUNGROW_*` | iSolarCloud OpenAPI, for the live data. Optional. |
+| `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_PASSWORD` | Dashboards. Optional. |
+| `SOLARSKIES_MAX_QUARANTINE_PCT` | The quality gate, 20 by default |
+| `SOLARSKIES_SITE_ID` | The plant id for batch files that carry none |
+| `PANEL_TILT_DEG`, `PANEL_AZIMUTH_DEG` | Panel geometry, for `pr_poa`. Optional. |
+| `NTFY_URL`, `HEALTH_*` | Where alerts go, and the health thresholds |
+| `SOLARSKIES_LOG_FORMAT` | `text` or `json` |
+| `OPENLINEAGE_URL` | Send lineage to Marquez. Optional. |
+
+**Never commit `.env`.**
+
+## Verification
+
+```bash
+uv run pytest -q -rs
+uvx ruff check .
+```
+
+There are 130 tests, one suite per task. Tests marked `infra` skip, with a
+reason, when SeaweedFS is not reachable. Tests marked `realdata` check values
+of the real files. On every push to `main` and every pull request, CI lints
+and runs the unit tests, then starts SeaweedFS and Redpanda and runs the
+whole pipeline on synthetic data.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| [`src/solarskies/`](src/solarskies/) | Bronze, silver, gold, the pipeline, governance, erasure, analysis, dashboard, maintenance, health, lock, logs, sun geometry, OpenLineage export |
+| [`src/solarskies/stream/`](src/solarskies/stream/) | iSolarCloud poller and micro-batch writer |
+| [`src/solarskies/demos/`](src/solarskies/demos/) | The six Delta Lake demos |
+| [`sql/questions/`](sql/questions/) | The 8 business questions in SQL |
+| [`tests/`](tests/) | Unit, infra and real-data tests |
+| [`deploy/`](deploy/) | systemd user units and their installer |
+| [`docker/`](docker/), `docker-compose.yml` | SeaweedFS, Redpanda, Superset |
+| [`docs/`](docs/) | Architecture diagram, data dictionary, catalog, answers, install guide |
+| [`scripts/`](scripts/) | Stream runner, API checks, synthetic data, and the scripts that rebuild the slides, the video and the guide |
+| [`deliverables/`](deliverables/) | The three submitted deliverables |
+
+## Built with
+
+Python 3.13, Delta Lake (`deltalake` 1.6.6), PyArrow 26, DuckDB 2.0,
+SeaweedFS 4.48, Redpanda, Apache Superset with `duckdb-engine`, OpenLineage,
+systemd, uv, Docker Compose and GitHub Actions.
+
+## Limits
+
+- delta-rs has no commit lock on S3, so each table has one writer. The batch
+  lock covers the batch jobs, and the stream writer owns its own tables.
+- The performance ratio is above 1 in winter, and the panel angle does not
+  explain it. Until the data owner answers, read the winter values with care.
+- The live path needs iSolarCloud API keys. The point ids the microinverter
+  answers are not confirmed yet (`SUNGROW_POINT_IDS`).
+- The sun position uses the NOAA approximations, good to about half a
+  degree, and the diffuse split uses the Erbs model. That is enough for a
+  monthly ratio, not for a simulation.
+- The scheduling uses systemd user units, so it runs on Linux only.
+- The Compose stack is for local use. It has no TLS.
 
 ## Deliverables
 
