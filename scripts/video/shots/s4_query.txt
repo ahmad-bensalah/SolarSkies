@@ -1,0 +1,2 @@
+cat sql/questions/q6_underperformance.sql
+uv run python scripts/show.py question q6

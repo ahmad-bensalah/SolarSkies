@@ -1,0 +1,9 @@
+<section id="gold" data-transition="fade">
+<p class="kick">1 0 · P I P E L I N E</p><div class="pills"><span class="pill">Context</span><span class="pill">Architecture</span><span class="pill">Data</span><span class="pill on">Pipeline</span><span class="pill">Scenarios</span><span class="pill">Demos</span><span class="pill">Governance</span></div>
+<h1 class="title a1">Gold</h1>
+<div class="rule a1"></div>
+<p class="sub a1">Three marts, rebuilt <span class="hl">one month at a time</span></p>
+<div class="cards a2" style="grid-template-columns:repeat(3,1fr)"><div class="card"><h3>daily_yield</h3><p>one row per day</p><p>energy · peak · insolation · outage flag</p><p class="m">243 rows</p></div><div class="card"><h3>weather_vs_pv</h3><p>month × sun × temperature</p><p>output per W/m² by band</p><p class="m">80 rows</p></div><div class="card hot"><h3>performance_ratio</h3><p>one row per month</p><p>PR · availability · quality counts</p><p class="m">8 rows</p></div></div><div class="next a3"><p class="cap" style="width:220px">when July arrives</p><div class="badge"><p>overwrite WHERE month = '2026-07'</p></div><div class="chip"><p>other months untouched</p></div></div>
+<div class="foot"><p>SolarSkies · FSS · I3 Data Engineering</p><p>10</p></div>
+<aside>Gold has three marts computed with DuckDB. daily_yield has one row per day, with energy, peak power, insolation and an outage flag. weather_vs_pv groups hours by month, radiation band and temperature band, to compare output at equal sunlight. performance_ratio has one row per month with the performance ratio, availability and data-quality counts. Each mart is partitioned by month and rewritten with an overwrite limited to the month that changed.</aside>
+</section>

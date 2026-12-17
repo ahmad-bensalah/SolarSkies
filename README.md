@@ -15,6 +15,8 @@
   <img src="https://img.shields.io/badge/DuckDB-2.0.0-FFF000?logo=duckdb&logoColor=black" alt="DuckDB 2.0.0">
   <img src="https://img.shields.io/badge/Redpanda-Kafka%20API-E2401B" alt="Redpanda">
   <img src="https://img.shields.io/badge/SeaweedFS-S3-2F855A" alt="SeaweedFS S3">
+  <img src="https://img.shields.io/badge/Superset-dashboards-20A6C9?logo=apachesuperset&logoColor=white" alt="Apache Superset">
+  <img src="https://img.shields.io/badge/tests-79-2F855A?logo=pytest&logoColor=white" alt="79 tests">
   <img src="https://img.shields.io/badge/no%20Java-no%20Spark-64748B" alt="No Java, no Spark">
 </p>
 
@@ -27,7 +29,11 @@
   ·
   <a href="#the-six-delta-lake-demos">Demos</a>
   ·
+  <a href="#business-questions">Questions</a>
+  ·
   <a href="#local-setup">Local setup</a>
+  ·
+  <a href="#deliverables">Deliverables</a>
 </p>
 
 <br>
@@ -40,11 +46,11 @@ produce, and how much should they have produced given the weather?
 
 ## What it does
 
-1. **Stream:** a Python poller calls the Sungrow iSolarCloud OpenAPI every 5 minutes and publishes readings to Redpanda (topic `pv.raw`). A micro-batch writer appends them to bronze.
-2. **Batch:** the monthly files `2026-01` to `2026-08` (hourly PV, weather and air quality) load into bronze, one file per batch.
-3. **Clean:** silver deduplicates, types and checks every row against 5+ quality rules. Failed rows go to a quarantine table with the reason.
-4. **Aggregate:** gold holds the business marts: daily yield, weather vs. PV, and performance ratio.
-5. **Analyse:** DuckDB answers the business questions in SQL, and Apache Superset shows them as dashboards.
+1. **Stream:** a Python poller calls the Sungrow iSolarCloud OpenAPI every 5 minutes and publishes readings to Redpanda (topic `pv.raw`). A micro-batch writer appends them to `bronze/pv_live`.
+2. **Batch:** the monthly files `2026-01` to `2026-08` (hourly PV, weather and air quality) load into `bronze/pv_hourly`, one file per batch.
+3. **Clean:** silver deduplicates, types and checks every row against 7 quality rules. Failed rows go to a quarantine table with the rules they broke.
+4. **Aggregate:** gold holds three business marts: daily yield, weather vs. PV, and performance ratio.
+5. **Analyse:** DuckDB answers 8 business questions in SQL, and Apache Superset shows them as a dashboard.
 6. **Govern:** a lineage log, a quality log and an auto-generated catalog track every table, version and batch.
 
 Everything runs on an 8 GB laptop with open-source tools only: no Java and no Spark.
@@ -61,11 +67,11 @@ flowchart LR
     poll -->|produce| rp[["Redpanda<br/>topic pv.raw"]]
     rp -->|consume| mb["Micro-batch writer"]
     files["Monthly files<br/>2026-01..08"] -->|read| bl["Batch loader<br/>PyArrow"]
-    mb -->|APPEND| bronze[("Bronze")]
-    bl -->|APPEND| bronze
+    mb -->|MERGE new readings| live[("Bronze<br/>pv_live")]
+    bl -->|APPEND| bronze[("Bronze<br/>pv_hourly")]
     bronze -->|MERGE on id| silver[("Silver")]
     silver -->|rule fails| q[("Quarantine")]
-    silver -->|overwrite by partition| gold[("Gold")]
+    silver -->|overwrite by month| gold[("Gold")]
     gold --> duck["DuckDB SQL"]
     duck --> sup["Superset"]
 ```
@@ -76,48 +82,117 @@ The full design is in [architecture.md](architecture.md), and the editable diagr
 
 ## Medallion layers
 
-| Layer | Content | Write mode |
-|---|---|---|
-| Bronze | Raw rows as received, with `_batch_id`, `_source_file`, `_ingested_at` | APPEND |
-| Silver | Typed and deduplicated rows that pass 5+ quality rules | MERGE on a technical id, new rows only |
-| Quarantine | Rows that fail a rule, with the rule and the reason | APPEND |
-| Gold | Daily yield, weather vs. PV, performance ratio | Overwrite by partition |
+| Layer | Table | Content | Write mode |
+|---|---|---|---|
+| Bronze | `bronze/pv_hourly` | Raw monthly rows, with `_batch_id`, `_source_file`, `_ingested_at` | APPEND, one partition per batch (idempotent) |
+| Bronze | `bronze/pv_live` | Raw live readings from Redpanda | MERGE on `(ps_key, device_time)`, so a replay adds 0 rows |
+| Silver | `silver/pv_hourly` | Typed and deduplicated rows that pass every quality rule | MERGE on `(site_id, ts_utc)`, new rows only |
+| Silver | `silver/quarantine` | Rows that fail a rule, with the list of failed rules | MERGE, new rows only |
+| Silver | `silver/dim_site` | One row per plant: location, capacity, inverter | MERGE on `site_id` |
+| Gold | `gold/daily_yield`, `gold/weather_vs_pv`, `gold/performance_ratio` | Business marts | Overwrite by month |
+| Governance | `governance/lineage`, `governance/quality`, `governance/catalog` | Who wrote what, from which version | APPEND (catalog: overwrite) |
 
 ## The six Delta Lake demos
 
-Each demo is one script with one test.
+Each demo is one script with one test, and works on its own copy under `demo/`.
 
 | # | Demo | What it shows |
 |---|---|---|
-| 1 | Schema evolution | The `PV_imputed` column arrives with a later batch |
+| 1 | Schema evolution | The `PV_imputed` column arrives with the July batch |
 | 2 | MERGE correction + audit | A bad reading is fixed, and the fix shows in the history |
-| 3 | GDPR erasure + VACUUM | A row is deleted, then its old files are removed |
+| 3 | GDPR erasure + VACUUM | One day of indoor-sensor data is erased in every layer, its old files are vacuumed, and the request is logged |
 | 4 | CHECK constraint | Negative PV power is rejected |
-| 5 | Time travel | An older version of a table is read back |
-| 6 | OPTIMIZE + Z-order | Silver is compacted and ordered by time |
+| 5 | Time travel | An older version of a table is read back, then restored |
+| 6 | OPTIMIZE + Z-order | Small files are compacted and ordered by time |
+
+```bash
+uv run python -m solarskies.demos          # all six
+```
+
+## Business questions
+
+DuckDB answers them on the Gold tables. The SQL is in [`sql/questions/`](sql/questions/),
+and the answers are in [docs/questions.md](docs/questions.md).
+
+| # | Question |
+|---|---|
+| Q1 | How much energy does the plant produce each month, and per kWp per day? |
+| Q2 | What were the best and the worst production days of each month? |
+| Q3 | At the same sunlight, how much output does heat cost? |
+| Q4 | Do dusty days (high PM10) produce less for the same sunlight? |
+| Q5 | How do rainy days compare with dry days of the same month? |
+| Q6 | Which days lost production to an inverter outage or ran far below normal? |
+| Q7 | How reliable is the data behind each month? |
+| Q8 | How does the performance ratio change over the year? |
+
+<p align="center">
+  <img src="docs/dashboard.png" alt="SolarSkies Superset dashboard with monthly energy, daily yield and data quality charts" width="600">
+</p>
 
 ## Stack
 
 | Role | Tool |
 |---|---|
-| Storage | SeaweedFS (S3 API, Docker) |
+| Storage | SeaweedFS 4.48 (S3 API, Docker) |
 | Table format | Delta Lake through `deltalake` 1.6.6 |
-| Processing | Python, PyArrow, DuckDB 2.0.0 |
+| Processing | Python 3.13, PyArrow 26.0.1, DuckDB 2.0.0 |
 | Stream buffer | Redpanda (Kafka API, no JVM) |
 | Dashboards | Apache Superset with `duckdb-engine` |
+| Packaging | `uv`, with a locked `uv.lock` |
 
 ## Local setup
 
 ```bash
 git clone https://github.com/ahmad-bensalah/SolarSkies.git
 cd SolarSkies
-cp .env.example .env   # fill in your own iSolarCloud credentials
+cp .env.example .env        # fill in the values (Windows: Copy-Item .env.example .env)
+uv sync                     # Python 3.13 and the pinned stack
+docker compose up -d        # SeaweedFS, S3 on 127.0.0.1:8333
+```
+
+Then run the pipeline:
+
+```bash
+uv run python -m solarskies.pipeline --reset   # bronze -> silver -> gold -> catalog
+uv run python -m solarskies.demos              # the six Delta Lake demos
+uv run python -m solarskies.analysis           # 8 questions -> docs/questions.md + DuckDB snapshot
+uv run pytest                                  # 79 tests
+```
+
+Optional profiles:
+
+```bash
+docker compose --profile stream up -d          # + Redpanda, then: scripts/stream.sh start
+docker compose --profile dashboard up -d --build   # + Superset, then: uv run python -m solarskies.dashboard
 ```
 
 Credentials are read from `.env` only, and `.env` is never committed.
-The data files are not in the repository.
+The data files are not in the repository: [deliverables/DATA.md](deliverables/DATA.md)
+explains how to request them and where to put them. Without them, the tests that need
+the data are skipped.
+
+## Repository
+
+| Path | Content |
+|---|---|
+| `src/solarskies/` | The pipeline: `bronze`, `silver`, `gold`, `governance`, `analysis`, `pipeline`, `dashboard`, `stream/`, `demos/` |
+| `sql/questions/` | The 8 business questions in SQL |
+| `tests/` | 79 tests, one suite per task; `-m infra` needs SeaweedFS running |
+| `docker-compose.yml`, `docker/` | SeaweedFS, Redpanda, Superset |
+| `docs/` | Architecture, data dictionary, catalog, answers, install guide |
+| `scripts/` | Live stream runner, API checks, and the scripts that rebuild the slides, the video and the guide |
+| `deliverables/` | The three submitted deliverables |
+
+## Deliverables
+
+| # | Deliverable | File |
+|---|---|---|
+| 1 | Installation guide (PDF, 7 pages, Linux / macOS and Windows) | [deliverables/1-installation-guide.pdf](deliverables/1-installation-guide.pdf) |
+| 2 | Presentation (20 slides + 3 annexes) | [deliverables/2-presentation.pdf](deliverables/2-presentation.pdf) |
+| 3 | Demonstration video (5:00, narrated) | [deliverables/3-demo-video.mp4](deliverables/3-demo-video.mp4) |
 
 ## Context
 
 SolarSkies is the data lakehouse project of the Big Data course (third year of
-the engineering cycle in Data Engineering, Faculty of Sciences of Sfax).
+the engineering cycle in Data Engineering, Faculty of Sciences of Sfax),
+by Mohamed Yassine Abid and Ahmed Bensalah.

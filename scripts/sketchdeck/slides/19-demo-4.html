@@ -1,0 +1,24 @@
+<section id="demo-4" data-transition="fade">
+<p class="kick">1 9 · D E M O S</p><div class="pills"><span class="pill">Context</span><span class="pill">Architecture</span><span class="pill">Data</span><span class="pill">Pipeline</span><span class="pill">Scenarios</span><span class="pill on">Demos</span><span class="pill">Governance</span></div>
+<h1 class="title a1">Demo 4 · CHECK constraint</h1>
+<div class="rule a1"></div>
+<p class="sub a1">A bad row is refused, <span class="hl">and nothing is written</span></p>
+<div class="a2" style="margin-top:6px"><svg width="1660" height="200" viewBox="0 0 1660 200"><circle cx="115" cy="70" r="54" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/><text x="115" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E1E1E">v0</text><text x="115" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">743 rows</text><text x="115" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">pv_total_w ≥ 0</text><line x1="171" y1="70" x2="532" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M520 62 L533 70 L520 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="592" cy="70" r="54" fill="#F3D9D6" stroke="#C8433A" stroke-width="5"/><text x="592" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#C8433A">−5 W</text><text x="592" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">append</text><text x="592" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">one bad row</text><line x1="648" y1="70" x2="1008" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M996 62 L1009 70 L996 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="1068" cy="70" r="54" fill="#F3D9D6" stroke="#C8433A" stroke-width="5"/><text x="1068" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#C8433A">✗</text><text x="1068" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">write</text><text x="1068" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">refused</text><line x1="1124" y1="70" x2="1485" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M1473 62 L1486 70 L1473 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="1545" cy="70" r="54" fill="#D8E9F1" stroke="#1E8FD6" stroke-width="5"/><text x="1545" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E8FD6">v0</text><text x="1545" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">still 743</text><text x="1545" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">no new version</text></svg></div><div class="demo-row"><div class="a3"><p class="blk">HOW · <span>src/solarskies/demos/demo_4_check_constraint.py</span></p><pre class="term code"><span class="c"># 1. add the constraint to the table</span>
+dt.alter.add_constraint(
+    {"pv_total_non_negative": "pv_total_w &gt;= 0"})
+<span class="c"># 2. try to append one bad row</span>
+bad[0]["pv_total_w"] = -5.0
+write_deltalake(uri, pa.Table.from_pylist(bad),
+                mode="append")
+<span class="c">#    -&gt; DeltaError: 1 rows failed validation check</span>
+dt.version()      <span class="c"># unchanged: no new version</span></pre></div><div class="a3"><p class="blk">RESULT · <span>python -m solarskies.demos 4</span></p><pre class="term">Demo 4: CHECK constraint
+  constraint pv_total_non_negative:
+    pv_total_w >= 0
+  append a row with pv_total_w = -5:
+    DeltaError: 1 rows failed
+    validation check
+  no new version: <b>True</b>
+  rows 743 (= 743)</pre></div></div><p class="why a4"><b>Atomicity.</b> The whole write fails: not one row lands and no version is created, so readers never see half a commit.</p>
+<div class="foot"><p>SolarSkies · FSS · I3 Data Engineering</p><p>19</p></div>
+<aside>We add a CHECK constraint to the table: pv_total_w must be at least 0. Then we try to append a row with minus 5 watts. Delta refuses the whole write: one row failed validation, no row is written and no version is created. The table still has 743 rows.</aside>
+</section>

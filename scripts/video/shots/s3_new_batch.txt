@@ -1,0 +1,6 @@
+uv run python scripts/show.py bronze
+head -1 data/raw/after_ays/merged_2026-07.csv | tr ',' '\n' | tail -2
+uv run python -m solarskies.pipeline --until 2026-07
+uv run python scripts/show.py bronze
+uv run python scripts/show.py gold 2026-07
+uv run python -m solarskies.pipeline --until 2026-07
