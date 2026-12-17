@@ -3,7 +3,27 @@
 __pycache__/
 .venv/
 data/raw/
-chat-export.md
-*.xlsx
-*.csv
 data/
+*.duckdb
+*.duckdb.wal
+.pytest_cache/
+superset_home/
+chat-export.md
+.sungrow_token.json
+
+# local working notes and drafts (kept on disk, not part of the submission)
+OVERVIEW.md
+agent.md
+plan.md
+architecture.md
+docs/logos/
+docs/slides.md
+docs/video-script.md
+docs/report/
+scripts/map_points.py
+# build outputs: the submitted copies are in deliverables/
+docs/slides.pdf
+docs/install-guide.pdf
+
+# assembled page, rebuilt by scripts/sketchdeck/build.py
+scripts/sketchdeck/deck.html

@@ -1,0 +1,84 @@
+"""T1: the monthly batch files, their schemas, and a typed reader.
+
+Batches 2026-01..06 are read from the before-AYS files (schema v1).
+Batches 2026-07..08 are read from the after-AYS files (schema v2 adds PV_imputed).
+The values for Jan-Jun are identical in both versions, so this split loses nothing
+and gives demo 1 (schema evolution) a real arrival of a new column.
+The August .xlsx is never used: Excel turned ~1,800 decimals into dates.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.csv as pacsv
+
+from solarskies.config import ROOT
+
+RAW = ROOT / "data" / "raw"
+TIMEZONE = "Africa/Tunis"  # UTC+1, no DST; source timestamps are naive local time (assumed)
+
+MEASURES = [
+    "PV1_Current_A", "PV2_Current_A", "PV1_Voltage_V", "PV2_Voltage_V",
+    "PV1_Power_W", "PV2_Power_W", "PV_Total_Power_W",
+    "Solar_Radiation_Wm2", "Outdoor_Temp_C", "Dew_Point_C", "Wind_Speed_ms",
+    "Wind_Dir_deg", "Pressure_hPa", "Humidity_pct", "UV_Index", "Wind_Gust_ms",
+    "Rain_mm", "AQI_US", "PM25_ugm3", "PM10_ugm3", "PM1_ugm3",
+    "Indoor_Temp_C", "Indoor_Humidity_pct", "Indoor_Pressure_Pa",
+]
+
+SCHEMA_V1 = pa.schema(
+    [pa.field("Timestamp", pa.timestamp("s"), nullable=False)]
+    + [pa.field(name, pa.float64()) for name in MEASURES]
+)
+SCHEMA_V2 = SCHEMA_V1.append(pa.field("PV_imputed", pa.int8()))
+
+
+@dataclass(frozen=True)
+class Batch:
+    batch_id: str          # "2026-01"
+    path: Path
+    schema: pa.Schema
+
+    @property
+    def schema_version(self) -> int:
+        return 2 if "PV_imputed" in self.schema.names else 1
+
+    @property
+    def source_file(self) -> str:
+        return str(self.path.relative_to(RAW))
+
+
+def _batch(month: int) -> Batch:
+    batch_id = f"2026-{month:02d}"
+    if month <= 6:
+        return Batch(batch_id, RAW / "before_ays" / f"merged_{batch_id}.csv", SCHEMA_V1)
+    return Batch(batch_id, RAW / "after_ays" / f"merged_{batch_id}.csv", SCHEMA_V2)
+
+
+BATCHES: list[Batch] = [_batch(m) for m in range(1, 9)]
+
+
+def batch(batch_id: str) -> Batch:
+    for b in BATCHES:
+        if b.batch_id == batch_id:
+            return b
+    raise KeyError(f"unknown batch {batch_id!r}; known: {[b.batch_id for b in BATCHES]}")
+
+
+def read_batch(b: Batch) -> pa.Table:
+    """Read one monthly file with the declared schema. Fails on any extra or missing column."""
+    table = pacsv.read_csv(
+        b.path,
+        convert_options=pacsv.ConvertOptions(
+            column_types={f.name: f.type for f in b.schema},
+            include_columns=b.schema.names,
+            strings_can_be_null=True,
+        ),
+    )
+    header = pacsv.read_csv(b.path, read_options=pacsv.ReadOptions(skip_rows_after_names=10**9)).schema.names
+    if header != b.schema.names:
+        raise ValueError(f"{b.source_file}: header {header} != expected {b.schema.names}")
+    return table.cast(b.schema)

@@ -1,0 +1,5 @@
+uv run python -m solarskies.demos 2
+uv run python scripts/show.py compare demo/merge_correction "ts_local = '2026-04-01 09:00:00'" pv_total_w
+uv run python scripts/show.py history demo/merge_correction
+uv run python -m solarskies.demos 3
+uv run python scripts/show.py compare demo/gdpr_vacuum "cast(ts_local AS date) = '2026-05-12'" "count(*)"

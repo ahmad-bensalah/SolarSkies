@@ -1,0 +1,17 @@
+<section id="silver" data-transition="fade">
+<p class="kick">0 9 · P I P E L I N E</p><div class="pills"><span class="pill">Context</span><span class="pill">Architecture</span><span class="pill">Data</span><span class="pill on">Pipeline</span><span class="pill">Scenarios</span><span class="pill">Demos</span><span class="pill">Governance</span></div>
+<h1 class="title a1">Silver</h1>
+<div class="rule a1"></div>
+<p class="sub a1">One clean row per hour, <span class="hl">bad rows kept aside</span></p>
+<div class="pipe clean-pipe a2"><div class="box" style="width:420px;height:128px"><p>dedup<br><span class="g">site_id + ts_utc</span></p></div><svg class="arr" width="56" height="24" viewBox="0 0 56 24" aria-label="then"><line x1="2" y1="12" x2="50" y2="12" stroke="#1E1E1E" stroke-width="3"/><path d="M42 5 L52 12 L42 19" fill="none" stroke="#1E1E1E" stroke-width="3"/></svg><div class="box" style="width:420px;height:128px"><p>7 rules<br><span class="g">as SQL</span></p></div><svg class="arr" width="56" height="24" viewBox="0 0 56 24" aria-label="then"><line x1="2" y1="12" x2="50" y2="12" stroke="#1E1E1E" stroke-width="3"/><path d="M42 5 L52 12 L42 19" fill="none" stroke="#1E1E1E" stroke-width="3"/></svg><div class="box" style="width:420px;height:128px"><p>MERGE<br><span class="g">new batches only</span></p></div></div><div class="clean-row"><div class="split a3"><p class="cap">what Silver keeps</p><svg width="900" height="200" viewBox="0 0 900 200" aria-label="Bar of 5,832 hours: 5,731 in Silver, 101 in quarantine">
+<rect x="2" y="10" width="846" height="100" rx="14" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/>
+<rect x="848" y="10" width="50" height="100" rx="8" fill="#F3D9D6" stroke="#C8433A" stroke-width="4"/>
+<text x="420" y="74" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="44" fill="#1E1E1E">5,731 hours in Silver</text>
+<text x="873" y="160" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="30" fill="#C8433A">101</text>
+<text x="420" y="160" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">quarantined, never dropped: 1.73 %</text></svg></div>
+<div class="example a4" style="width:620px"><p class="cap">failures by rule</p>
+<p class="note" style="font-size:34px">61 PV missing in daylight<br>36 V × I ≠ power<br>3 rain spikes · 1 PV without sun</p>
+<p class="cap" style="margin-top:8px">+ reference dimension silver/dim_site</p></div></div>
+<div class="foot"><p>SolarSkies · FSS · I3 Data Engineering</p><p>09</p></div>
+<aside>Silver deduplicates on site and UTC time, keeping the latest Bronze row for each hour, adds derived columns such as UTC time, month, hourly rain and an air-quality flag, and applies seven quality rules written as SQL. A row that fails any rule goes to the quarantine table with the names of the rules it failed: 101 rows, 1.73 percent. Silver is incremental: only Bronze batches it has not seen are processed, and MERGE inserts only new keys, so a replay adds nothing. The reference dimension dim_site describes the plant.</aside>
+</section>

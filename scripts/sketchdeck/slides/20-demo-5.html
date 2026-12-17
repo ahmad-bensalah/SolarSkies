@@ -1,0 +1,21 @@
+<section id="demo-5" data-transition="fade">
+<p class="kick">2 0 · D E M O S</p><div class="pills"><span class="pill">Context</span><span class="pill">Architecture</span><span class="pill">Data</span><span class="pill">Pipeline</span><span class="pill">Scenarios</span><span class="pill on">Demos</span><span class="pill">Governance</span></div>
+<h1 class="title a1">Demo 5 · History and time travel</h1>
+<div class="rule a1"></div>
+<p class="sub a1">Every version is <span class="hl">still there</span></p>
+<div class="a2" style="margin-top:6px"><svg width="1660" height="200" viewBox="0 0 1660 200"><circle cx="115" cy="70" r="54" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/><text x="115" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E1E1E">v0</text><text x="115" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">WRITE</text><text x="115" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">744 rows</text><line x1="171" y1="70" x2="532" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M520 62 L533 70 L520 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="592" cy="70" r="54" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/><text x="592" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E1E1E">v1</text><text x="592" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">WRITE</text><text x="592" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">1,416</text><line x1="648" y1="70" x2="1008" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M996 62 L1009 70 L996 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="1068" cy="70" r="54" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/><text x="1068" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E1E1E">v2</text><text x="1068" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">WRITE</text><text x="1068" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">2,160</text><line x1="1124" y1="70" x2="1485" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M1473 62 L1486 70 L1473 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="1545" cy="70" r="54" fill="#D8E9F1" stroke="#1E8FD6" stroke-width="5"/><text x="1545" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E8FD6">v3</text><text x="1545" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">RESTORE</text><text x="1545" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">744 rows</text></svg></div><div class="demo-row"><div class="a3"><p class="blk">HOW · <span>src/solarskies/demos/demo_5_time_travel.py</span></p><pre class="term code">for b in BATCHES[:3]:            <span class="c"># 3 writes: v0, v1, v2</span>
+    load_batch(b, uri=uri)
+dt.history()                     <span class="c"># version, operation, metrics</span>
+DeltaTable(uri, version=1)       <span class="c"># read by version</span>
+dt.load_as_version(timestamp)    <span class="c"># read by timestamp</span>
+dt.restore(0)                    <span class="c"># a new version, v3</span></pre></div><div class="a3"><p class="blk">RESULT · <span>python -m solarskies.demos 5</span></p><pre class="term">Demo 5: history + time travel
+  history: v0 WRITE · v1 WRITE · v2 WRITE
+  rows per version:
+    v0 744 · v1 1,416 · v2 2,160
+  as of the timestamp after batch 1:
+    744 rows
+  RESTORE to v0 -> new version <b>v3</b>
+    744 rows</pre></div></div><p class="why a4"><b>The log explains itself.</b> Each version records its operation and metrics; even RESTORE is a new version, so nothing is lost.</p>
+<div class="foot"><p>SolarSkies · FSS · I3 Data Engineering</p><p>20</p></div>
+<aside>The transaction log lists every version with its operation and metrics: three writes with 744, 1,416 and 2,160 rows. We read the table as of a version and as of a timestamp, then RESTORE version 0, which creates version 3 with 744 rows.</aside>
+</section>

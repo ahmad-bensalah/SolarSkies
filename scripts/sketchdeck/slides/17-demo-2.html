@@ -1,0 +1,27 @@
+<section id="demo-2" data-transition="fade">
+<p class="kick">1 7 · D E M O S</p><div class="pills"><span class="pill">Context</span><span class="pill">Architecture</span><span class="pill">Data</span><span class="pill">Pipeline</span><span class="pill">Scenarios</span><span class="pill on">Demos</span><span class="pill">Governance</span></div>
+<h1 class="title a1">Demo 2 · Correction by MERGE</h1>
+<div class="rule a1"></div>
+<p class="sub a1">One hour corrected, <span class="hl">audited and compared</span></p>
+<div class="a2" style="margin-top:6px"><svg width="1660" height="200" viewBox="0 0 1660 200"><circle cx="115" cy="70" r="54" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/><text x="115" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E1E1E">B</text><text x="115" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">Bronze</text><text x="115" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">correction batch</text><line x1="171" y1="70" x2="532" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M520 62 L533 70 L520 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="592" cy="70" r="54" fill="#D8E9F1" stroke="#1E8FD6" stroke-width="5"/><text x="592" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E8FD6">S</text><text x="592" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">Silver</text><text x="592" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">MERGE</text><line x1="648" y1="70" x2="1008" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M996 62 L1009 70 L996 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="1068" cy="70" r="54" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/><text x="1068" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E1E1E">G</text><text x="1068" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">Gold</text><text x="1068" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">April recomputed</text><line x1="1124" y1="70" x2="1485" y2="70" stroke="#1E1E1E" stroke-width="3"/><path d="M1473 62 L1486 70 L1473 78" fill="none" stroke="#1E1E1E" stroke-width="3"/><circle cx="1545" cy="70" r="54" fill="#FFFFFF" stroke="#1E1E1E" stroke-width="3"/><text x="1545" y="82" text-anchor="middle" font-family="Kalam, cursive" font-weight="700" font-size="36" fill="#1E1E1E">⇄</text><text x="1545" y="164" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">time travel</text><text x="1545" y="198" text-anchor="middle" font-family="Kalam, cursive" font-size="30" fill="#4A4A4A">v0 vs v1</text></svg></div><div class="demo-row"><div class="a3"><p class="blk">HOW · <span>src/solarskies/demos/demo_2_merge_correction.py</span></p><pre class="term code"><span class="c"># 1. Bronze: append the correction batch</span>
+write_deltalake(bronze, correction, mode="append")
+<span class="c"># 2. Silver: same transform, MERGE on the key</span>
+fixed, bad, _ = silver.transform(bronze_all, batches=[BATCH])
+silver_dt.merge(source=fixed, predicate=
+    "t.site_id = s.site_id AND t.ts_utc = s.ts_utc",
+    commit_properties=CommitProperties(custom_metadata=
+        {"reason": REASON, "ticket": "DEMO-2"}),
+).when_matched_update_all().execute()
+<span class="c"># 3. Gold: overwrite April only</span>
+write_deltalake(gold, april, mode="overwrite",
+                predicate="month = '2026-04'")</pre></div><div class="a3"><p class="blk">RESULT · <span>python -m solarskies.demos 2</span></p><pre class="term">Demo 2: correction by MERGE + audit
+  bronze: batch 2026-04-corr appended, v1
+  silver: MERGE on site_id + ts_utc
+    2026-04-01 09:00  pv_total_w
+    477.5 -> <b>429.75</b>  (1 row updated)
+  history: MERGE | ticket=DEMO-2
+  gold: April energy
+    v0 130.975 kWh -> now <b>130.927 kWh</b></pre></div></div><p class="why a4"><b>Audit trail.</b> The commit carries the reason and the ticket, and version 0 still holds the old value: nothing is overwritten silently.</p>
+<div class="foot"><p>SolarSkies · FSS · I3 Data Engineering</p><p>17</p></div>
+<aside>The meter re-sends 1 April at 09:00 with a corrected reading, 10 percent lower. The correction is a batch of its own: it is appended to Bronze, cleaned by the same Silver transform and MERGEd into Silver on site and time, with a reason and a ticket in the commit metadata. Gold recomputes April. Time travel compares before and after: 477.5 against 429.75 watts for the hour, and 130.975 against 130.927 kWh for the month.</aside>
+</section>

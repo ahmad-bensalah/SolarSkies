@@ -1,0 +1,2 @@
+uv run python scripts/show.py catalog
+uv run python scripts/show.py rejects

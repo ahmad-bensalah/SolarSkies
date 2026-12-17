@@ -1,0 +1,17 @@
+<section id="sources" data-transition="fade">
+<p class="kick">0 7 · D A T A</p><div class="pills"><span class="pill">Context</span><span class="pill">Architecture</span><span class="pill on">Data</span><span class="pill">Pipeline</span><span class="pill">Scenarios</span><span class="pill">Demos</span><span class="pill">Governance</span></div>
+<h1 class="title a1">The data</h1>
+<div class="rule a1"></div>
+<p class="sub a1">One plant export, <span class="hl">one live API</span></p>
+<div class="two a2">
+<div class="card"><h3>Plant export</h3><p>Faculty of Sciences of Sfax · inverter + weather station + air-quality sensor</p>
+<p class="m">01/01/2026 – 31/08/2026 · hourly<br>8 CSV files · 5,832 rows · 25 → 26 columns</p></div>
+<div class="card"><h3>Sungrow iSolarCloud OpenAPI</h3><p>live inverter readings, polled every 5 minutes</p>
+<p class="m">gateway.isolarcloud.com.hk<br>119 readings collected · values empty</p></div></div>
+<div class="next a3"><p class="cap" style="width:170px">columns used</p>
+<div class="badge"><p>PV 1 · PV 2 · total</p></div><div class="badge"><p>radiation</p></div><div class="badge"><p>temperature</p></div>
+<div class="badge"><p>rain</p></div><div class="badge"><p>PM10</p></div><div class="badge"><p>indoor sensor</p></div></div>
+<p class="cap a4" style="margin-top:26px">full dictionary: docs/data-dictionary.md · PV empty 43 % of the time (night) · rain is a running total per event</p>
+<div class="foot"><p>SolarSkies · FSS · I3 Data Engineering</p><p>07</p></div>
+<aside>The batch source is the plant's hourly export, merged with the on-site weather station and the air-quality sensor, from January to August 2026: eight CSV files, 5,832 rows, 25 columns, and 26 from July when PV_imputed appears. The live source is the Sungrow iSolarCloud OpenAPI, polled every five minutes; it returned 119 readings, all without values. Profiling found that PV is empty 43 percent of the time, at night, and that the rain column is a running total per rain event, so Silver derives the hourly rain. The full column dictionary is in the repository.</aside>
+</section>
