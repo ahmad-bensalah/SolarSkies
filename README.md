@@ -16,7 +16,8 @@
   <img src="https://img.shields.io/badge/Redpanda-Kafka%20API-E2401B" alt="Redpanda">
   <img src="https://img.shields.io/badge/SeaweedFS-S3-2F855A" alt="SeaweedFS S3">
   <img src="https://img.shields.io/badge/Superset-dashboards-20A6C9?logo=apachesuperset&logoColor=white" alt="Apache Superset">
-  <img src="https://img.shields.io/badge/tests-79-2F855A?logo=pytest&logoColor=white" alt="79 tests">
+  <a href="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml"><img src="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/tests-110-2F855A?logo=pytest&logoColor=white" alt="110 tests">
 </p>
 
 <p align="center">
@@ -45,12 +46,12 @@ produce, and how much should they have produced given the weather?
 
 ## What it does
 
-1. **Stream:** a Python poller calls the Sungrow iSolarCloud OpenAPI every 5 minutes and publishes readings to Redpanda (topic `pv.raw`). A micro-batch writer appends them to `bronze/pv_live`.
+1. **Stream:** a Python poller calls the Sungrow iSolarCloud OpenAPI every 5 minutes and publishes readings to Redpanda (topic `pv.raw`). A micro-batch writer appends them to `bronze/pv_live`; a message it cannot parse goes to the dead-letter topic `pv.dead`. Live readings then pass the same quality rules into `silver/pv_live` and reach Gold and the dashboard.
 2. **Batch:** the monthly files `2026-01` to `2026-08` (hourly PV, weather and air quality) load into `bronze/pv_hourly`, one file per batch.
-3. **Clean:** silver deduplicates, types and checks every row against 7 quality rules. Failed rows go to a quarantine table with the rules they broke.
-4. **Aggregate:** gold holds three business marts: daily yield, weather vs. PV, and performance ratio.
+3. **Clean:** silver deduplicates, types and checks every row against 7 quality rules. Failed rows go to a quarantine table with the rules they broke. A batch with too many quarantined rows is held back from Gold, and the run fails.
+4. **Aggregate:** gold holds three business marts (daily yield, weather vs. PV, performance ratio) and two live marts (hourly live readings, and one daily energy timeline for history and live).
 5. **Analyse:** DuckDB answers 8 business questions in SQL, and Apache Superset shows them as a dashboard.
-6. **Govern:** a lineage log, a quality log and an auto-generated catalog track every table, version and batch.
+6. **Govern:** a lineage log, a quality log and an auto-generated catalog track every table, version and batch. CHECK constraints guard the Silver table, and a GDPR erasure command removes one day from every layer.
 
 Everything runs on an 8 GB laptop with open-source tools only.
 
@@ -67,10 +68,13 @@ flowchart LR
     rp -->|consume| mb["Micro-batch writer"]
     files["Monthly files<br/>2026-01..08"] -->|read| bl["Batch loader<br/>PyArrow"]
     mb -->|MERGE new readings| live[("Bronze<br/>pv_live")]
+    mb -->|cannot parse| dlq[["Redpanda<br/>topic pv.dead"]]
+    live -->|same rules| slive[("Silver<br/>pv_live")]
     bl -->|APPEND| bronze[("Bronze<br/>pv_hourly")]
     bronze -->|MERGE on id| silver[("Silver")]
     silver -->|rule fails| q[("Quarantine")]
-    silver -->|overwrite by month| gold[("Gold")]
+    silver -->|quality gate,<br/>overwrite by month| gold[("Gold")]
+    slive -->|hourly roll-up| gold
     gold --> duck["DuckDB SQL"]
     duck --> sup["Superset"]
 ```
@@ -88,8 +92,10 @@ The full design is in [architecture.md](architecture.md), and the editable diagr
 | Silver | `silver/pv_hourly` | Typed and deduplicated rows that pass every quality rule | MERGE on `(site_id, ts_utc)`, new rows only |
 | Silver | `silver/quarantine` | Rows that fail a rule, with the list of failed rules | MERGE, new rows only |
 | Silver | `silver/dim_site` | One row per plant: location, capacity, inverter | MERGE on `site_id` |
-| Gold | `gold/daily_yield`, `gold/weather_vs_pv`, `gold/performance_ratio` | Business marts | Overwrite by month |
-| Governance | `governance/lineage`, `governance/quality`, `governance/catalog` | Who wrote what, from which version | APPEND (catalog: overwrite) |
+| Silver | `silver/pv_live`, `silver/quarantine_live` | Live readings that pass (or fail) the same rules | MERGE on `(site_id, ts_utc)`, new rows only |
+| Gold | `gold/daily_yield`, `gold/weather_vs_pv`, `gold/performance_ratio` | Business marts | Overwrite by month, after the quality gate |
+| Gold | `gold/live_hourly`, `gold/energy_daily` | Live readings per hour; one energy timeline with a `source` column | Overwrite, one commit |
+| Governance | `governance/lineage`, `governance/lineage_stream`, `governance/quality`, `governance/catalog`, `governance/erasure_register` | Who wrote what, from which version; erasures | APPEND (catalog: overwrite) |
 
 ## The six Delta Lake demos
 
@@ -155,8 +161,12 @@ Then run the pipeline:
 uv run python -m solarskies.pipeline --reset   # bronze -> silver -> gold -> catalog
 uv run python -m solarskies.demos              # the six Delta Lake demos
 uv run python -m solarskies.analysis           # 8 questions -> docs/questions.md + DuckDB snapshot
-uv run pytest                                  # 79 tests
+uv run pytest                                  # 110 tests
+uv run python -m solarskies.erasure 2026-05-12 --ticket GDPR-1 --dry-run   # GDPR erasure of one day
 ```
+
+The pipeline holds back from Gold any batch with more than 20 % of its rows in quarantine and exits
+with code 2 (`--max-quarantine-pct` changes the limit).
 
 Optional profiles:
 
@@ -168,15 +178,21 @@ docker compose --profile dashboard up -d --build   # + Superset, then: uv run py
 Credentials are read from `.env` only, and `.env` is never committed.
 The data files are not in the repository: [deliverables/DATA.md](deliverables/DATA.md)
 explains how to request them and where to put them. Without them, the tests that need
-the data are skipped.
+the data are skipped. To run everything on generated data of the same shape (this is what CI does):
+
+```bash
+uv run python scripts/make_synthetic_data.py data/synthetic
+SOLARSKIES_RAW_DIR=data/synthetic SOLARSKIES_SYNTHETIC=1 uv run pytest
+```
 
 ## Repository
 
 | Path | Content |
 |---|---|
-| `src/solarskies/` | The pipeline: `bronze`, `silver`, `gold`, `governance`, `analysis`, `pipeline`, `dashboard`, `stream/`, `demos/` |
+| `src/solarskies/` | The pipeline: `bronze`, `silver`, `silver_live`, `gold`, `governance`, `erasure`, `analysis`, `pipeline`, `dashboard`, `stream/`, `demos/` |
 | `sql/questions/` | The 8 business questions in SQL |
-| `tests/` | 79 tests, one suite per task; `-m infra` needs SeaweedFS running |
+| `tests/` | 110 tests, one suite per task; `-m infra` tests skip when SeaweedFS is not reachable, `-m realdata` tests check values of the real files |
+| `.github/workflows/` | CI: lint and unit tests, then the pipeline on SeaweedFS and Redpanda with synthetic data |
 | `docker-compose.yml`, `docker/` | SeaweedFS, Redpanda, Superset |
 | `docs/` | Architecture, data dictionary, catalog, answers, install guide |
 | `scripts/` | Live stream runner, API checks, and the scripts that rebuild the slides, the video and the guide |

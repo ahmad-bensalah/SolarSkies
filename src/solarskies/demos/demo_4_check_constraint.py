@@ -24,7 +24,7 @@ def run(ctx: DemoContext | None = None) -> dict:
     rejected = None
     try:
         write_deltalake(uri, pa.Table.from_pylist(bad, schema=march.schema), mode="append", storage_options=ctx.opts)
-    except Exception as e:  # noqa: BLE001 - shown in the demo output
+    except Exception as e:
         rejected = f"{type(e).__name__}: {str(e).splitlines()[0][:120]}"
 
     dt = ctx.table(uri)

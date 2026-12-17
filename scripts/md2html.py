@@ -2,9 +2,14 @@
     uv run --no-project --with markdown python scripts/md2html.py docs/install-guide.md /tmp/guide.html
     cp docs/architecture.png /tmp/ && chrome --headless --no-pdf-header-footer --print-to-pdf=docs/install-guide.pdf file:///tmp/guide.html
 """
-import re, sys, markdown
+import re
+import sys
+from pathlib import Path
+
+import markdown
+
 src, out = sys.argv[1], sys.argv[2]
-text = open(src).read()
+text = Path(src).read_text()
 meta = {}
 if text.startswith("---"):
     _, fm, text = text.split("---", 2)
@@ -17,4 +22,4 @@ th{background:#e8eef7}pre{background:#f4f4f4;padding:6pt;font-size:9pt;white-spa
 img{max-width:100%}blockquote{border-left:3px solid #0b5394;margin-left:0;padding-left:10pt;color:#333}
 .cover{text-align:center;margin-top:5cm}.cover h1{border:0;font-size:24pt}"""
 cover = f'<div class="cover"><h1>{meta.get("title","")}</h1><p style="font-size:14pt">{meta.get("subtitle","")}</p><p>{meta.get("date","")}</p></div><div style="page-break-after:always"></div>'
-open(out, "w").write(f"<!DOCTYPE html><html><head><meta charset='utf-8'><style>{css}</style></head><body>{cover}{body}</body></html>")
+Path(out).write_text(f"<!DOCTYPE html><html><head><meta charset='utf-8'><style>{css}</style></head><body>{cover}{body}</body></html>")

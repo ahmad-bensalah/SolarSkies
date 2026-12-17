@@ -11,7 +11,7 @@ demo/merge_correction_bronze, demo/merge_correction (Silver) and demo/merge_corr
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -34,7 +34,7 @@ def _correction(bronze: pa.Table, ts) -> pa.Table:
     row = bronze.filter(pc.equal(bronze.column("Timestamp"), ts)).slice(0, 1).to_pylist()[0]
     for c in SCALED:
         row[c] = round(row[c] * FACTOR, 3)
-    row.update({"_batch_id": BATCH, "_source_file": SOURCE_FILE, "_ingested_at": datetime.now(timezone.utc)})
+    row.update({"_batch_id": BATCH, "_source_file": SOURCE_FILE, "_ingested_at": datetime.now(UTC)})
     return pa.Table.from_pylist([row], schema=bronze.schema)
 
 

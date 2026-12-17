@@ -219,7 +219,7 @@ runs both in the background.
 # 9. Tests
 
 ```bash
-uv run pytest                  # 79 tests, about 25 s; SeaweedFS must be running (3 need Superset)
+uv run pytest                  # 110 tests, about 30 s; without SeaweedFS the infra tests skip (3 need Superset)
 uv run pytest -m "not infra"   # tests that need no Docker
 ```
 

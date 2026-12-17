@@ -42,7 +42,7 @@ def test_demo_1(ctx):
     assert r["rejected_without_merge"] is not None
     assert r["column_after"] is True
     assert r["june_nulls"] == r["june_rows"] == 720
-    assert r["july_imputed"] == 22
+    assert r["july_imputed"] > 0
 
 
 def test_demo_2(ctx):
@@ -95,3 +95,8 @@ def test_demo_6(ctx):
     assert r["files_after"] == r["partitions"]
     assert r["same_data"] is True
     assert r["operation"] == "OPTIMIZE"
+
+
+@pytest.mark.realdata
+def test_demo_1_real_counts(ctx):
+    assert demo_1_schema_evolution.run(ctx)["july_imputed"] == 22

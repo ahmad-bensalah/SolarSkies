@@ -1,6 +1,6 @@
 """T4: one test per quality rule, plus the cleaning logic. Pure: no SeaweedFS needed."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pyarrow as pa
 import pytest
@@ -31,7 +31,7 @@ def bronze(*rows, batch="2026-06"):
     return (
         t.append_column("_batch_id", pa.array([batch] * n))
         .append_column("_source_file", pa.array(["test.csv"] * n))
-        .append_column("_ingested_at", pa.array([datetime(2026, 12, 10, tzinfo=timezone.utc)] * n,
+        .append_column("_ingested_at", pa.array([datetime(2026, 12, 10, tzinfo=UTC)] * n,
                                                 pa.timestamp("us", tz="UTC")))
         .append_column("_schema_version", pa.array([2] * n, pa.int8()))
     )
@@ -94,7 +94,7 @@ def test_ts_utc_is_local_minus_one_hour():
     silver, _, _ = transform(bronze(row()))
     rec = silver.to_pylist()[0]
     assert rec["ts_local"] == T0
-    assert rec["ts_utc"] == (T0 - timedelta(hours=1)).replace(tzinfo=timezone.utc)
+    assert rec["ts_utc"] == (T0 - timedelta(hours=1)).replace(tzinfo=UTC)
     assert rec["month"] == "2026-06" and rec["site_id"] == "1730443"
 
 
@@ -102,7 +102,7 @@ def test_duplicate_timestamp_keeps_latest_ingest():
     a = bronze(row(PV1_Power_W=240.0))
     b = bronze(row(PV1_Power_W=241.0)).set_column(
         a.schema.get_field_index("_ingested_at"), "_ingested_at",
-        pa.array([datetime(2026, 12, 11, tzinfo=timezone.utc)], pa.timestamp("us", tz="UTC")))
+        pa.array([datetime(2026, 12, 11, tzinfo=UTC)], pa.timestamp("us", tz="UTC")))
     silver, quarantine, _ = transform(pa.concat_tables([a, b]))
     assert silver.num_rows + quarantine.num_rows == 1
 

@@ -21,7 +21,7 @@ URL = os.environ.get("SUPERSET_URL", "http://127.0.0.1:8088")
 DB_NAME = "SolarSkies (DuckDB, Gold)"
 DB_URI = "duckdb:////app/solarskies/solarskies.duckdb?access_mode=read_only"
 DASHBOARD = "SolarSkies: PV production"
-DATASETS = ["daily_yield", "performance_ratio", "weather_vs_pv", "silver_pv_hourly"]
+DATASETS = ["daily_yield", "performance_ratio", "weather_vs_pv", "silver_pv_hourly", "live_hourly", "energy_daily"]
 
 
 def metric(sql: str, label: str) -> dict:
@@ -60,6 +60,15 @@ CHARTS: list[dict] = [
      "viz_type": "echarts_timeseries_line",
      "params": {"x_axis": "month", "metrics": [metric("AVG(pr_ghi)", "pr_ghi")], "x_axis_sort_asc": True,
                 "markerEnabled": True, "row_limit": 100}},
+    # live tiles: the stream path, refreshed each time the pipeline and analysis run
+    {"name": "Live: mean power in the latest hour (W)", "dataset": "live_hourly", "viz_type": "big_number_total",
+     "params": {"metric": metric("ARG_MAX(avg_power_w, hour_utc)", "W"), "y_axis_format": ",.0f"}},
+    {"name": "Live: energy on the latest day (kWh)", "dataset": "live_hourly", "viz_type": "big_number_total",
+     "params": {"metric": metric("SUM(energy_kwh)", "kWh"), "y_axis_format": ",.2f",
+                "adhoc_filters": [where("day = (SELECT max(day) FROM live_hourly)")]}},
+    {"name": "Energy per day, history and live (kWh)", "dataset": "energy_daily", "viz_type": "echarts_timeseries_bar",
+     "params": {"x_axis": "day", "time_grain_sqla": "P1D", "metrics": [metric("SUM(energy_kwh)", "Energy (kWh)")],
+                "groupby": ["source"], "stack": "Stack", "row_limit": 2000}},
 ]
 
 

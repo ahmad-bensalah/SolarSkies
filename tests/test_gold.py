@@ -33,7 +33,7 @@ def env():
     silver.run(settings=s, **u)
     prefix = ("_test", run_id, "gold")
     gold.run(settings=s, silver=u["silver"], quarantine=u["quarantine"], gold_prefix=prefix)
-    read = lambda uri: DeltaTable(uri, storage_options=s.storage_options).to_pyarrow_table()  # noqa: E731
+    read = lambda uri: DeltaTable(uri, storage_options=s.storage_options).to_pyarrow_table()
     return s, u, prefix, read
 
 
@@ -49,7 +49,7 @@ def test_gold_reconcile(env):
     silver_kwh = duckdb.sql("SELECT month, sum(pv_total_w)/1000 FROM sv GROUP BY 1 ORDER BY 1").fetchall()
     daily_kwh = duckdb.sql("SELECT month, sum(energy_kwh) FROM daily GROUP BY 1 ORDER BY 1").fetchall()
     pr_kwh = duckdb.sql("SELECT month, energy_kwh FROM pr ORDER BY 1").fetchall()
-    for (m1, a), (m2, b), (m3, c) in zip(silver_kwh, daily_kwh, pr_kwh):
+    for (m1, a), (m2, b), (m3, c) in zip(silver_kwh, daily_kwh, pr_kwh, strict=True):
         assert m1 == m2 == m3
         assert a == pytest.approx(b, abs=0.01) and a == pytest.approx(c, abs=0.01)
     assert pc.sum(daily.column("hours_in_silver")).as_py() == sv.num_rows
@@ -63,16 +63,21 @@ def test_gold_daily_one_row_per_day(env):
     assert pc.count_distinct(daily.column("day")).as_py() == 243
 
 
-def test_performance_ratio_plausible(env):
+def test_performance_ratio_reconciles_quarantine(env):
     pr = mart(env, "performance_ratio")
     assert pr.num_rows == 8
-    ratios = dict(zip(pr.column("month").to_pylist(), pr.column("pr_ghi").to_pylist()))
+    assert pc.sum(pr.column("quarantined_hours")).as_py() == \
+        DeltaTable(env[1]["quarantine"], storage_options=env[0].storage_options).to_pyarrow_table().num_rows
+
+
+@pytest.mark.realdata
+def test_performance_ratio_plausible(env):
+    pr = mart(env, "performance_ratio")
+    ratios = dict(zip(pr.column("month").to_pylist(), pr.column("pr_ghi").to_pylist(), strict=True))
     # PR against horizontal radiation: about 0.8 in summer, above 1 in winter (tilted panels)
     assert all(0.4 < r < 2.0 for r in ratios.values()), ratios
     assert 0.6 < ratios["2026-06"] < 1.0
     assert ratios["2026-01"] > ratios["2026-06"]
-    assert pc.sum(pr.column("quarantined_hours")).as_py() == \
-        DeltaTable(env[1]["quarantine"], storage_options=env[0].storage_options).to_pyarrow_table().num_rows
 
 
 def test_gold_overwrite_by_partition(env):

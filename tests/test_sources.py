@@ -21,7 +21,7 @@ def test_schema(b):
 
 def test_schema_versions():
     assert [b.schema_version for b in BATCHES] == [1] * 6 + [2] * 2
-    assert SCHEMA_V2.names == SCHEMA_V1.names + ["PV_imputed"]
+    assert SCHEMA_V2.names == [*SCHEMA_V1.names, "PV_imputed"]
 
 
 @pytest.mark.parametrize("b", BATCHES, ids=lambda b: b.batch_id)
@@ -40,6 +40,7 @@ def test_total_rows():
     assert sum(read_batch(b).num_rows for b in BATCHES) == 5832
 
 
+@pytest.mark.realdata
 def test_imputed_only_in_jul_aug():
     assert pc.sum(read_batch(batch("2026-07")).column("PV_imputed")).as_py() == 22
     assert pc.sum(read_batch(batch("2026-08")).column("PV_imputed")).as_py() == 15

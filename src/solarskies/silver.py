@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import duckdb
 import pyarrow as pa
@@ -66,6 +66,15 @@ RULES: list[Rule] = [
          "OR pressure_hpa NOT BETWEEN 900 AND 1100 OR solar_radiation_wm2 < 0",
          "Weather value outside physical range"),
 ]
+
+# Delta CHECK constraints on the real silver/pv_hourly. Each mirrors a rule above, so a row that passed the
+# rules always satisfies them; they stop anything that writes to Silver without the transform.
+# delta-rs rejects NULL in a CHECK, so columns that may be null say so.
+CONSTRAINTS: dict[str, str] = {
+    "ts_utc_present": "ts_utc IS NOT NULL",
+    "pv_total_in_range": f"pv_total_w >= 0 AND pv_total_w <= {CAPACITY_W * 1.1}",
+    "humidity_range": "humidity_pct IS NULL OR (humidity_pct >= 0 AND humidity_pct <= 100)",
+}
 
 # Bronze -> cleaned columns. Window functions run over all Bronze rows (rain needs the previous hour).
 CLEAN_SQL = f"""
@@ -134,6 +143,7 @@ class SilverResult:
     quarantine_rows: int = 0
     rule_counts: dict[str, int] = field(default_factory=dict)
     silver_version: int | None = None
+    batch_stats: dict[str, tuple[int, int]] = field(default_factory=dict)   # batch -> (rows checked, quarantined)
 
 
 def _bronze_columns(bronze: pa.Table) -> pa.Table:
@@ -172,8 +182,30 @@ def transform(bronze: pa.Table, batches: list[str] | None = None) -> tuple[pa.Ta
     ).to_arrow_table()
     counts = dict(zip(names, con.execute(
         "SELECT " + ", ".join(f'count(*) FILTER (WHERE "{n}")' for n in names) + " FROM checked"
-    ).fetchone()))
+    ).fetchone(), strict=True))
     return silver, quarantine, counts
+
+
+def batch_stats(good: pa.Table, bad: pa.Table) -> dict[str, tuple[int, int]]:
+    """Rows checked and rows quarantined per Bronze batch."""
+    stats: dict[str, list[int]] = {}
+    for table, idx in ((good, None), (bad, 1)):
+        for b in table.column("_batch_id").to_pylist():
+            s = stats.setdefault(b, [0, 0])
+            s[0] += 1
+            if idx:
+                s[1] += 1
+    return {b: (n, q) for b, (n, q) in sorted(stats.items())}
+
+
+def ensure_constraints(uri: str, opts: dict) -> list[str]:
+    """Add the CHECK constraints the table does not have yet. Returns the names added."""
+    dt = DeltaTable(uri, storage_options=opts)
+    have = {k.removeprefix("delta.constraints.") for k in dt.metadata().configuration}
+    missing = {name: expr for name, expr in CONSTRAINTS.items() if name not in have}
+    if missing:
+        dt.alter.add_constraint(missing)
+    return list(missing)
 
 
 def _processed_batches(uris: list[str], opts: dict) -> set[str]:
@@ -244,10 +276,13 @@ def run(
     good, bad, counts = transform(bronze_table, todo)
     if bad.num_rows:
         bad = bad.set_column(bad.schema.get_field_index("_quarantined_at"), "_quarantined_at",
-                             pa.array([datetime.now(timezone.utc)] * bad.num_rows, pa.timestamp("us", tz="UTC")))
+                             pa.array([datetime.now(UTC)] * bad.num_rows, pa.timestamp("us", tz="UTC")))
     result.silver_version = _merge_new_rows(silver, good, KEY, opts, ["month"])
+    if ensure_constraints(silver, opts):
+        result.silver_version = DeltaTable(silver, storage_options=opts).version()
     quarantine_version = _merge_new_rows(quarantine, bad, (*KEY, "_batch_id"), opts, ["month"])
     result.silver_rows, result.quarantine_rows, result.rule_counts = good.num_rows, bad.num_rows, counts
+    result.batch_stats = batch_stats(good, bad)
     if gov:
         _log(gov, bronze, bronze_dt.version(), silver, result.silver_version, quarantine, quarantine_version,
              good, bad, todo)

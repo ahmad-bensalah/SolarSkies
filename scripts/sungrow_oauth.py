@@ -20,8 +20,8 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from solarskies.stream import oauth  # noqa: E402
-from solarskies.stream.sungrow import SungrowError  # noqa: E402
+from solarskies.stream import oauth
+from solarskies.stream.sungrow import SungrowError
 
 
 def wait_for_code(timeout: int = 600) -> str:
@@ -30,11 +30,13 @@ def wait_for_code(timeout: int = 600) -> str:
     got: dict = {}
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802
+        def do_GET(self):
             q = parse_qs(urlparse(self.path).query)
             if urlparse(self.path).path == redirect.path and "code" in q:
                 got["code"] = q["code"][0]
-            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
             self.wfile.write(b"<h2>SolarSkies: authorization received. You can close this tab.</h2>" if got
                              else b"<h2>Waiting for the iSolarCloud redirect...</h2>")
 
