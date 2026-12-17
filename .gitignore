@@ -28,3 +28,4 @@ docs/install-guide.pdf
 
 # assembled page, rebuilt by scripts/sketchdeck/build.py
 scripts/sketchdeck/deck.html
+docs/lineage.openlineage.jsonl

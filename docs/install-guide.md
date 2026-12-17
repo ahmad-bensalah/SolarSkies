@@ -145,13 +145,29 @@ uv run python -m solarskies.pipeline --reset
 
 | Step | What happens | Write mode |
 |---|---|---|
-| Bronze | each monthly file becomes one partition `_batch_id`, with `_source_file`, `_ingested_at`, `_schema_version` | APPEND (a batch already loaded is skipped) |
-| Silver | typing, UTC timestamps, night PV filled with 0, hourly rain derived; 7 quality rules; reference dimension `silver/dim_site` | MERGE on `site_id + ts_utc`, new rows only |
+| Bronze | each monthly file becomes one partition `_batch_id`, with `_source_file`, `_ingested_at`, `_schema_version`, `_site_id` | APPEND (a batch already loaded is skipped) |
+| Silver | reads only the new Bronze partitions (+ the batch before); typing, UTC timestamps, night PV filled with 0, hourly rain derived; 7 quality rules; reference dimension `silver/dim_site`; Change Data Feed on | MERGE on `site_id + ts_utc`, new rows only |
 | Quarantine | rows failing any rule, with the rule names | MERGE, new rows only |
-| Gold | `daily_yield`, `weather_vs_pv`, `performance_ratio` computed in DuckDB | overwrite by `month` partition |
+| Gold | `daily_yield`, `weather_vs_pv`, `performance_ratio` computed in DuckDB, for every month whose Silver rows changed (from the Change Data Feed) | one overwrite commit per mart, for all those months |
 | Governance | lineage (source@version → target@version), quality counts, catalog | APPEND / overwrite |
 
 Run it again without `--reset`: every batch is reported as `skipped` and no table version changes.
+
+## 5.0 Running it on a schedule
+
+The `deploy/` folder holds systemd user units. Install them once:
+
+```bash
+deploy/install-units.sh install          # pipeline hourly, maintenance at 03:30, health every 10 minutes
+deploy/install-units.sh stream           # optional: poller + writer, restarted on failure
+sudo loginctl enable-linger "$USER"      # run them without an open session and after a reboot
+systemctl --user list-timers 'solarskies-*'
+journalctl --user -u solarskies-pipeline -o cat   # JSON logs, each line with the run_id
+```
+
+The pipeline, the maintenance job and the erasure take the same lock file (`data/.batch.lock`), so
+they never write the same tables at the same time. The health check posts its alerts to `NTFY_URL`.
+`deploy/install-units.sh uninstall` removes everything.
 
 ## 5.1 Quality rules (Silver)
 

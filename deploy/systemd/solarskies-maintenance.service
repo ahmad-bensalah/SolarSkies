@@ -1,0 +1,9 @@
+[Unit]
+Description=SolarSkies OPTIMIZE + VACUUM of the batch tables
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+Environment=SOLARSKIES_LOG_FORMAT=json PYTHONUNBUFFERED=1
+ExecStart=@ROOT@/.venv/bin/python -m solarskies.maintenance
+TimeoutStartSec=2h

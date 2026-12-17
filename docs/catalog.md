@@ -1,6 +1,6 @@
 # SolarSkies: data catalog
 
-Generated 2026-12-17 22:02 UTC by `python -m solarskies.governance`.
+Generated 2026-12-17 22:49 UTC by `python -m solarskies.governance`.
 
 | Table | Version | Rows | Files | Partitions | Columns | Constraints | Last operation |
 |---|---|---|---|---|---|---|---|
@@ -16,13 +16,14 @@ Generated 2026-12-17 22:02 UTC by `python -m solarskies.governance`.
 | `demo/optimize_zorder` | 30 | 2,185 | 3 | month | 34 | - | OPTIMIZE |
 | `demo/schema_evolution` | 1 | 1,464 | 2 | - | 30 | - | WRITE |
 | `demo/time_travel` | 3 | 744 | 1 | _batch_id | 29 | - | RESTORE |
-| `gold/daily_yield` | 7 | 243 | 8 | month | 16 | - | WRITE |
-| `gold/performance_ratio` | 7 | 8 | 8 | month | 10 | - | WRITE |
-| `gold/weather_vs_pv` | 7 | 80 | 8 | month | 10 | - | WRITE |
-| `governance/lineage` | 20 | 21 | 21 | - | 10 | - | WRITE |
+| `gold/daily_yield` | 8 | 243 | 8 | month | 16 | - | WRITE |
+| `gold/performance_ratio` | 8 | 8 | 8 | month | 10 | - | WRITE |
+| `gold/weather_vs_pv` | 8 | 80 | 8 | month | 10 | - | WRITE |
+| `governance/health` | 0 | 5 | 1 | - | 6 | - | WRITE |
+| `governance/lineage` | 23 | 24 | 24 | - | 10 | - | WRITE |
 | `governance/quality` | 1 | 56 | 2 | - | 8 | - | WRITE |
 | `silver/dim_site` | 0 | 1 | 1 | - | 9 | - | WRITE |
-| `silver/pv_hourly` | 2 | 5,731 | 8 | month | 34 | `ts_utc IS NOT NULL`, `pv_total_w >= 0 AND pv_total_w <= 1100`, `humidity_pct IS NULL OR humidity_pct >= 0 AND humidity_pct <= 100` | MERGE |
+| `silver/pv_hourly` | 3 | 5,731 | 8 | month | 34 | `humidity_pct IS NULL OR humidity_pct >= 0 AND humidity_pct <= 100`, `ts_utc IS NOT NULL`, `pv_total_w >= 0 AND pv_total_w <= 1100` | SET TBLPROPERTIES |
 | `silver/quarantine` | 1 | 101 | 8 | month | 36 | - | MERGE |
 
 ## Schemas
@@ -455,6 +456,17 @@ Generated 2026-12-17 22:02 UTC by `python -m solarskies.governance`.
 - `w_per_wm2`: double
 - `avg_pm25`: double
 - `avg_humidity_pct`: double
+
+</details>
+
+<details><summary><code>governance/health</code></summary>
+
+- `checked_at`: timestamp[us, tz=UTC]
+- `metric`: string
+- `value`: double
+- `threshold`: double
+- `alert`: bool
+- `message`: string
 
 </details>
 

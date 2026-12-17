@@ -1,0 +1,12 @@
+[Unit]
+Description=SolarSkies batch pipeline, then the DuckDB snapshot for Superset
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+Environment=SOLARSKIES_LOG_FORMAT=json PYTHONUNBUFFERED=1
+# exit code 2 = quality gate held a batch back: the run "failed", so the health check and OnFailure see it
+ExecStart=@ROOT@/.venv/bin/python -m solarskies.pipeline
+ExecStart=@ROOT@/.venv/bin/python -m solarskies.analysis
+TimeoutStartSec=1h

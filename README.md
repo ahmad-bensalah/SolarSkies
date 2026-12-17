@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/SeaweedFS-S3-2F855A" alt="SeaweedFS S3">
   <img src="https://img.shields.io/badge/Superset-dashboards-20A6C9?logo=apachesuperset&logoColor=white" alt="Apache Superset">
   <a href="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml"><img src="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-110-2F855A?logo=pytest&logoColor=white" alt="110 tests">
+  <img src="https://img.shields.io/badge/tests-130-2F855A?logo=pytest&logoColor=white" alt="130 tests">
 </p>
 
 <p align="center">
@@ -161,7 +161,7 @@ Then run the pipeline:
 uv run python -m solarskies.pipeline --reset   # bronze -> silver -> gold -> catalog
 uv run python -m solarskies.demos              # the six Delta Lake demos
 uv run python -m solarskies.analysis           # 8 questions -> docs/questions.md + DuckDB snapshot
-uv run pytest                                  # 110 tests
+uv run pytest                                  # 130 tests
 uv run python -m solarskies.erasure 2026-05-12 --ticket GDPR-1 --dry-run   # GDPR erasure of one day
 ```
 
@@ -174,6 +174,31 @@ Optional profiles:
 docker compose --profile stream up -d          # + Redpanda, then: scripts/stream.sh start
 docker compose --profile dashboard up -d --build   # + Superset, then: uv run python -m solarskies.dashboard
 ```
+
+## Operations
+
+```bash
+deploy/install-units.sh install    # timers: pipeline hourly, maintenance 03:30, health every 10 min
+deploy/install-units.sh stream     # poller and writer as services that restart and survive a reboot
+deploy/install-units.sh status     # = systemctl --user list-timers 'solarskies-*' + the services
+journalctl --user -u solarskies-pipeline -o cat | jq .   # JSON logs, one run_id per run
+```
+
+- **One batch writer at a time.** The pipeline, the maintenance job and the erasure share a file lock
+  (`data/.batch.lock`). The stream writer compacts its own tables once a day.
+- **Maintenance.** `python -m solarskies.maintenance` compacts and vacuums the batch tables (7-day retention).
+- **Health.** `python -m solarskies.health` checks live data age (in daylight), consumer lag, dead letters,
+  the age of the last batch and the quarantine rate, appends the result to `governance/health`, exits 1 on
+  an alert, and posts the alerts to `NTFY_URL` when it is set.
+- **Logs.** `SOLARSKIES_LOG_FORMAT=json` gives one JSON line per message; the pipeline's `run_id` is the same
+  in the logs and in `governance/lineage`.
+- **Incremental and atomic.** Silver reads only the new Bronze partitions (plus the batch before, for the rain
+  lag). Silver has the Change Data Feed on, so Gold rebuilds every month whose rows changed (corrections and
+  erasures included), in one commit per mart.
+- **Lineage export.** `python -m solarskies.openlineage` writes OpenLineage run events, or sends them to
+  Marquez when `OPENLINEAGE_URL` is set.
+- **Panel geometry.** Set `PANEL_TILT_DEG` and `PANEL_AZIMUTH_DEG` and the performance ratio mart also gives
+  `pr_poa`, against the radiation on the panel plane.
 
 Credentials are read from `.env` only, and `.env` is never committed.
 The data files are not in the repository: [deliverables/DATA.md](deliverables/DATA.md)
@@ -189,11 +214,12 @@ SOLARSKIES_RAW_DIR=data/synthetic SOLARSKIES_SYNTHETIC=1 uv run pytest
 
 | Path | Content |
 |---|---|
-| `src/solarskies/` | The pipeline: `bronze`, `silver`, `silver_live`, `gold`, `governance`, `erasure`, `analysis`, `pipeline`, `dashboard`, `stream/`, `demos/` |
+| `src/solarskies/` | The pipeline: `bronze`, `silver`, `silver_live`, `gold`, `governance`, `erasure`, `analysis`, `pipeline`, `dashboard`, `maintenance`, `health`, `lock`, `logs`, `solar`, `openlineage`, `stream/`, `demos/` |
 | `sql/questions/` | The 8 business questions in SQL |
-| `tests/` | 110 tests, one suite per task; `-m infra` tests skip when SeaweedFS is not reachable, `-m realdata` tests check values of the real files |
+| `tests/` | 130 tests, one suite per task; `-m infra` tests skip when SeaweedFS is not reachable, `-m realdata` tests check values of the real files |
 | `.github/workflows/` | CI: lint and unit tests, then the pipeline on SeaweedFS and Redpanda with synthetic data |
 | `docker-compose.yml`, `docker/` | SeaweedFS, Redpanda, Superset |
+| `deploy/` | systemd user units (timers for the batch jobs, services for the stream) and their installer |
 | `docs/` | Architecture, data dictionary, catalog, answers, install guide |
 | `scripts/` | Live stream runner, API checks, and the scripts that rebuild the slides, the video and the guide |
 | `deliverables/` | The three submitted deliverables |

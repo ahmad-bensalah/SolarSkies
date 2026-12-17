@@ -53,7 +53,7 @@ def test_bronze_partitioned_by_batch(full):
 def test_bronze_metadata_columns(full):
     _, _, dt = full
     t = dt.to_pyarrow_table()
-    for col in ["_batch_id", "_source_file", "_ingested_at", "_schema_version"]:
+    for col in ["_batch_id", "_source_file", "_ingested_at", "_schema_version", "_site_id"]:
         assert t.column(col).null_count == 0, col
     jul = t.filter(pc.equal(t.column(PARTITION), "2026-07"))
     assert set(jul.column("_source_file").to_pylist()) == {"after_ays/merged_2026-07.csv"}

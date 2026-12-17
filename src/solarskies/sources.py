@@ -22,6 +22,8 @@ from solarskies.config import ROOT
 
 # SOLARSKIES_RAW_DIR points at another copy, e.g. the synthetic data of scripts/make_synthetic_data.py
 RAW = Path(os.environ.get("SOLARSKIES_RAW_DIR") or ROOT / "data" / "raw")
+# The files carry no plant id: each batch says which plant it belongs to (iSolarCloud ps_id).
+DEFAULT_SITE_ID = os.environ.get("SOLARSKIES_SITE_ID", "1730443")
 TIMEZONE = "Africa/Tunis"  # UTC+1, no DST; source timestamps are naive local time (assumed)
 
 MEASURES = [
@@ -49,6 +51,7 @@ class Batch:
     batch_id: str          # "2026-01"
     path: Path
     schema: pa.Schema
+    site_id: str = DEFAULT_SITE_ID
 
     @property
     def schema_version(self) -> int:

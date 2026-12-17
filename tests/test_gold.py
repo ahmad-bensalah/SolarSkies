@@ -3,6 +3,7 @@
 import uuid
 
 import duckdb
+import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 from deltalake import DeltaTable
@@ -95,3 +96,43 @@ def test_gold_overwrite_by_partition(env):
     assert files_other <= set(after.file_uris())        # other months' files untouched
     last = after.history(1)[0]
     assert "2026-07" in str(last.get("operationParameters", {}).get("predicate", ""))
+
+
+def test_gold_refresh_is_one_commit_per_mart(env):
+    """Several months in one run: one overwrite per mart, so a crash never leaves Gold half refreshed."""
+    s, u, prefix, read = env
+    uris = {name: s.table_uri(*prefix, name) for name in gold.MARTS}
+    before = {n: DeltaTable(uri, storage_options=s.storage_options).version() for n, uri in uris.items()}
+    gold.run(settings=s, months=["2026-05", "2026-06", "2026-07"], silver=u["silver"],
+             quarantine=u["quarantine"], gold_prefix=prefix)
+    for name, uri in uris.items():
+        dt = DeltaTable(uri, storage_options=s.storage_options)
+        assert dt.version() == before[name] + 1, name
+        predicate = str(dt.history(1)[0].get("operationParameters", {}).get("predicate", ""))
+        assert all(m in predicate for m in ("2026-05", "2026-06", "2026-07")), predicate
+    assert read(uris["daily_yield"]).num_rows == 243
+
+
+def test_months_to_refresh_follows_silver_changes(env):
+    """A change in Silver without a new batch (a correction, an erasure) still reaches Gold, via the CDF."""
+    s, u, prefix, read = env
+    opts = s.storage_options
+    gold.run(settings=s, silver=u["silver"], quarantine=u["quarantine"], gold_prefix=prefix)
+    assert gold.months_to_refresh(settings=s, silver=u["silver"], gold_prefix=prefix) == []
+    dt = DeltaTable(u["silver"], storage_options=opts)
+    row = dt.to_pyarrow_table(filters=[("month", "=", "2026-04")]).slice(100, 1)
+    fixed = row.set_column(row.schema.get_field_index("pv_total_w"), "pv_total_w", pa.array([1.0]))
+    (dt.merge(fixed, "t.site_id = s.site_id AND t.ts_utc = s.ts_utc", source_alias="s", target_alias="t")
+       .when_matched_update_all().execute())
+    assert gold.months_to_refresh(settings=s, silver=u["silver"], gold_prefix=prefix) == ["2026-04"]
+    gold.run(settings=s, months=["2026-04"], silver=u["silver"], quarantine=u["quarantine"], gold_prefix=prefix)
+    assert gold.months_to_refresh(settings=s, silver=u["silver"], gold_prefix=prefix) == []
+
+
+def test_pr_poa_only_with_a_panel(env):
+    s, u, _, read = env
+    sv = read(u["silver"])
+    assert set(gold.compute(sv)["performance_ratio"].column("pr_poa").to_pylist()) == {None}
+    pr = {r["month"]: r for r in gold.compute(sv, panel=(30, 180))["performance_ratio"].to_pylist()}
+    jun = pr["2026-06"]
+    assert jun["poa_kwh_m2"] > jun["insolation_kwh_m2"] * 0.9 and jun["pr_poa"] > 0

@@ -65,7 +65,7 @@ def transform(bronze: pa.Table, batches: list[str] | None = None) -> tuple[pa.Ta
             SELECT * FROM bronze
             QUALIFY row_number() OVER (PARTITION BY ps_key, device_time ORDER BY _ingested_at) = 1
         )
-        SELECT '{SITE_ID}' AS site_id,
+        SELECT coalesce(CAST(ps_id AS VARCHAR), '{SITE_ID}') AS site_id,      -- the plant the reading came from
             (device_time - INTERVAL {UTC_OFFSET_HOURS} HOUR)::TIMESTAMPTZ AS ts_utc,
             device_time AS ts_local, strftime(device_time, '%Y-%m') AS month,
             pv_total_w, power_point, yield_today_kwh, yield_total_kwh, dev_fault_status, polled_at,

@@ -17,6 +17,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
+from solarskies import logs
 from solarskies.stream.sungrow import SungrowClient
 
 TOPIC = "pv.raw"
@@ -99,7 +100,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="iSolarCloud -> Redpanda pv.raw")
     ap.add_argument("--once", action="store_true", help="poll once and exit")
     args = ap.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logs.setup("%(asctime)s %(name)s %(message)s")
     poller = Poller(SungrowClient(), kafka_producer())
     if args.once:
         log.info("published %d message(s)", poller.poll_once())
