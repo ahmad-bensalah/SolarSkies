@@ -31,7 +31,7 @@ Two inputs feed the lakehouse:
 | Dashboards | Apache Superset + duckdb-engine | latest (DuckDB 1.5.6 client) | Charts on the Gold tables |
 | Language | Python (uv) | 3.13 | All pipeline code |
 
-Constraints respected: 100 % open source, runs on an 8 GB laptop, no Java and no Spark.
+Constraints respected: 100 % open source, runs on an 8 GB laptop.
 
 # 3. Requirements
 

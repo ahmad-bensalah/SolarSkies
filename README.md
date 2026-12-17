@@ -17,7 +17,6 @@
   <img src="https://img.shields.io/badge/SeaweedFS-S3-2F855A" alt="SeaweedFS S3">
   <img src="https://img.shields.io/badge/Superset-dashboards-20A6C9?logo=apachesuperset&logoColor=white" alt="Apache Superset">
   <img src="https://img.shields.io/badge/tests-79-2F855A?logo=pytest&logoColor=white" alt="79 tests">
-  <img src="https://img.shields.io/badge/no%20Java-no%20Spark-64748B" alt="No Java, no Spark">
 </p>
 
 <p align="center">
@@ -53,7 +52,7 @@ produce, and how much should they have produced given the weather?
 5. **Analyse:** DuckDB answers 8 business questions in SQL, and Apache Superset shows them as a dashboard.
 6. **Govern:** a lineage log, a quality log and an auto-generated catalog track every table, version and batch.
 
-Everything runs on an 8 GB laptop with open-source tools only: no Java and no Spark.
+Everything runs on an 8 GB laptop with open-source tools only.
 
 ## Architecture
 
