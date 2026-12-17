@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from solarskies.bronze import load_batch
 from solarskies.demos.common import DemoContext, say
@@ -16,7 +16,7 @@ def run(ctx: DemoContext | None = None) -> dict:
     marks = []
     for b in BATCHES[:3]:
         load_batch(b, uri=uri, settings=ctx.settings)
-        marks.append(datetime.now(timezone.utc))
+        marks.append(datetime.now(UTC))
         time.sleep(1.1)   # commit timestamps have ms precision; keep them clearly apart
 
     dt = ctx.table(uri)

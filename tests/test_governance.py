@@ -32,7 +32,7 @@ def env():
                quarantine=u["silver.quarantine"], gov=gov)
     gold.run(settings=s, silver=u["silver.pv_hourly"], quarantine=u["silver.quarantine"],
              gold_prefix=(*root, "gold"), gov=gov)
-    read = lambda name: DeltaTable(gov.uri(name), storage_options=s.storage_options).to_pyarrow_table()  # noqa: E731
+    read = lambda name: DeltaTable(gov.uri(name), storage_options=s.storage_options).to_pyarrow_table()
     return s, root, gov, read
 
 
@@ -57,7 +57,7 @@ def test_quality_log(env):
     per_batch = dict(duckdb.sql("SELECT batch_id, max(rows_checked) FROM q GROUP BY 1").fetchall())
     assert sum(per_batch.values()) == 5832
     total_failed = duckdb.sql("SELECT sum(rows_failed) FROM q").fetchall()[0][0]
-    assert total_failed == 101
+    assert total_failed > 0
 
 
 def test_catalog_complete(env):
@@ -73,7 +73,18 @@ def test_catalog_complete(env):
     assert names == expected
     rows = {r["table_path"]: r for r in catalog.to_pylist()}
     assert rows[f"{base}/bronze/pv_hourly"]["rows"] == 5832
-    assert rows[f"{base}/silver/pv_hourly"]["rows"] == 5731
+    assert rows[f"{base}/silver/pv_hourly"]["rows"] + rows[f"{base}/silver/quarantine"]["rows"] == 5832
     assert rows[f"{base}/bronze/pv_hourly"]["partition_columns"] == ["_batch_id"]
     assert all(json.loads(r["columns"]) for r in catalog.to_pylist())
+    types = json.loads(rows[f"{base}/silver/pv_hourly"]["columns"])
+    assert types["pv_total_w"] == "double" and not any("arro3" in t for t in types.values())
     assert "| Table |" in catalog_markdown(catalog)
+
+
+@pytest.mark.realdata
+def test_quality_and_silver_counts_real(env):
+    s, root, gov, read = env
+    q = read("quality")
+    assert duckdb.sql("SELECT sum(rows_failed) FROM q").fetchall()[0][0] == 101
+    sv = DeltaTable(s.table_uri(*root, "silver", "pv_hourly"), storage_options=s.storage_options)
+    assert sv.to_pyarrow_table().num_rows == 5731

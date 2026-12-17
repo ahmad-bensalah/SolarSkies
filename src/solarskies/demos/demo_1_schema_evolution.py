@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pyarrow.compute as pc
 from deltalake import write_deltalake
@@ -15,7 +15,7 @@ from solarskies.sources import batch, read_batch
 def run(ctx: DemoContext | None = None) -> dict:
     ctx = ctx or DemoContext()
     uri = ctx.fresh("schema_evolution")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     june, july = batch("2026-06"), batch("2026-07")
 
     write_deltalake(uri, with_metadata(read_batch(june), june, now), storage_options=ctx.opts)
@@ -24,7 +24,7 @@ def run(ctx: DemoContext | None = None) -> dict:
     rejected = None
     try:  # without schema evolution, Delta refuses the unknown column
         write_deltalake(uri, with_metadata(read_batch(july), july, now), mode="append", storage_options=ctx.opts)
-    except Exception as e:  # noqa: BLE001 - the error type is part of the demo output
+    except Exception as e:
         rejected = type(e).__name__
 
     write_deltalake(uri, with_metadata(read_batch(july), july, now), mode="append",

@@ -16,7 +16,7 @@ Please contact us and we will share it with you directly:
 - Ahmed Bensalah
 
 You can reach us through the GitHub repository:
-[github.com/MohamedYassineAbid/SolarSkies](https://github.com/MohamedYassineAbid/SolarSkies).
+[github.com/ahmad-bensalah/SolarSkies](https://github.com/ahmad-bensalah/SolarSkies).
 
 ## What you will receive
 

@@ -9,15 +9,19 @@ The August .xlsx is never used: Excel turned ~1,800 decimals into dates.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 
 from solarskies.config import ROOT
 
-RAW = ROOT / "data" / "raw"
+# SOLARSKIES_RAW_DIR points at another copy, e.g. the synthetic data of scripts/make_synthetic_data.py
+RAW = Path(os.environ.get("SOLARSKIES_RAW_DIR") or ROOT / "data" / "raw")
 TIMEZONE = "Africa/Tunis"  # UTC+1, no DST; source timestamps are naive local time (assumed)
 
 MEASURES = [
@@ -36,6 +40,10 @@ SCHEMA_V1 = pa.schema(
 SCHEMA_V2 = SCHEMA_V1.append(pa.field("PV_imputed", pa.int8()))
 
 
+class ContractError(ValueError):
+    """A source file does not match its contract: columns, types, or one row per hour of its month."""
+
+
 @dataclass(frozen=True)
 class Batch:
     batch_id: str          # "2026-01"
@@ -48,7 +56,7 @@ class Batch:
 
     @property
     def source_file(self) -> str:
-        return str(self.path.relative_to(RAW))
+        return str(self.path.relative_to(RAW)) if self.path.is_relative_to(RAW) else self.path.name
 
 
 def _batch(month: int) -> Batch:
@@ -80,5 +88,26 @@ def read_batch(b: Batch) -> pa.Table:
     )
     header = pacsv.read_csv(b.path, read_options=pacsv.ReadOptions(skip_rows_after_names=10**9)).schema.names
     if header != b.schema.names:
-        raise ValueError(f"{b.source_file}: header {header} != expected {b.schema.names}")
-    return table.cast(b.schema)
+        raise ContractError(f"{b.source_file}: header {header} != expected {b.schema.names}")
+    table = table.cast(b.schema)
+    check_hours(b, table)
+    return table
+
+
+def check_hours(b: Batch, table: pa.Table) -> None:
+    """Contract on rows: every hour of the batch's month exactly once, and nothing outside it."""
+    year, month = map(int, b.batch_id.split("-"))
+    start = datetime(year, month, 1)
+    end = datetime(year + month // 12, month % 12 + 1, 1)
+    expected = int((end - start).total_seconds() // 3600)
+    ts = table.column("Timestamp")
+    problems = []
+    if table.num_rows != expected:
+        problems.append(f"{table.num_rows} rows, expected {expected} (one per hour)")
+    if pc.count_distinct(ts).as_py() != table.num_rows:
+        problems.append("duplicate timestamps")
+    outside = pc.sum(pc.or_(pc.less(ts, pa.scalar(start, ts.type)), pc.greater_equal(ts, pa.scalar(end, ts.type))))
+    if outside.as_py():
+        problems.append(f"{outside.as_py()} timestamp(s) outside {b.batch_id}")
+    if problems:
+        raise ContractError(f"{b.source_file}: " + "; ".join(problems))

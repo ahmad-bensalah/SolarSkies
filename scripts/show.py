@@ -20,7 +20,7 @@ import duckdb
 from deltalake import DeltaTable
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from solarskies.config import s3_settings  # noqa: E402
+from solarskies.config import s3_settings
 
 S = s3_settings()
 
@@ -94,7 +94,7 @@ def compare(name: str, where: str, select: str) -> None:
             t_v = DeltaTable(S.table_uri(*name.split("/")), version=v, storage_options=S.storage_options).to_pyarrow_table()
             res = duckdb.sql(f"SELECT {select} FROM t_v WHERE {where}").fetchall()
             value = ", ".join(str(r[0] if len(r) == 1 else r) for r in res) or "no rows"
-        except Exception as e:  # noqa: BLE001 - files removed by VACUUM
+        except Exception as e:
             value = f"unreadable ({type(e).__name__}: data files were vacuumed)"
         print(f"  v{v:<2} {ops.get(v, ''):<13} {value}")
 

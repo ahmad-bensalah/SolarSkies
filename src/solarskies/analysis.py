@@ -37,7 +37,7 @@ def questions() -> list[Question]:
     out = []
     for path in sorted(QUESTIONS_DIR.glob("q*.sql")):
         text = path.read_text()
-        title = next((l[2:].strip() for l in text.splitlines() if l.startswith("--")), path.stem)
+        title = next((line[2:].strip() for line in text.splitlines() if line.startswith("--")), path.stem)
         out.append(Question(path.stem, title.split(":", 1)[-1].strip(), text))
     return out
 
@@ -46,6 +46,24 @@ def gold_tables(settings: S3Settings | None = None, gold_prefix: tuple[str, ...]
     s = settings or s3_settings()
     return {name: DeltaTable(s.table_uri(*gold_prefix, name), storage_options=s.storage_options).to_pyarrow_table()
             for name in MARTS}
+
+
+def live_tables(settings: S3Settings | None = None, gold_prefix: tuple[str, ...] = ("gold",)) -> dict[str, pa.Table]:
+    """The live Gold marts. Before any live data: live_hourly is empty (with its columns, so the Superset
+    dataset exists) and energy_daily holds the history days only."""
+    from solarskies import gold, silver_live
+    from solarskies.stream.writer import LIVE_SCHEMA
+    s = settings or s3_settings()
+    daily = s.table_uri(*gold_prefix, "daily_yield")
+    history = (DeltaTable(daily, storage_options=s.storage_options).to_pyarrow_table()
+               if DeltaTable.is_deltatable(daily, storage_options=s.storage_options) else None)
+    empty = gold.compute_live(silver_live.transform(LIVE_SCHEMA.empty_table())[0], history)
+    out = {}
+    for name in gold.LIVE_MARTS:
+        uri = s.table_uri(*gold_prefix, name)
+        out[name] = (DeltaTable(uri, storage_options=s.storage_options).to_pyarrow_table()
+                     if DeltaTable.is_deltatable(uri, storage_options=s.storage_options) else empty[name])
+    return out
 
 
 def connect(tables: dict[str, pa.Table]) -> duckdb.DuckDBPyConnection:
@@ -96,10 +114,11 @@ def main() -> None:
     s = s3_settings()
     tables = gold_tables(s)
     sv = DeltaTable(s.table_uri(*SILVER_TABLE), storage_options=s.storage_options).to_pyarrow_table()
-    path = publish_duckdb({**tables, "silver_pv_hourly": sv})
+    published = {**tables, **live_tables(s), "silver_pv_hourly": sv}
+    path = publish_duckdb(published)
     results = run_questions(connect(tables))
     (ROOT / "docs" / "questions.md").write_text(to_markdown(results))
-    print(f"DuckDB snapshot: {path.relative_to(ROOT)} ({', '.join([*tables, 'silver_pv_hourly'])})")
+    print(f"DuckDB snapshot: {path.relative_to(ROOT)} ({', '.join(published)})")
     for name, (q, t) in results.items():
         print(f"\n{name}: {q.title}")
         print(duckdb.sql("SELECT * FROM t").fetchall() if t.num_rows <= 12 else f"{t.num_rows} rows")

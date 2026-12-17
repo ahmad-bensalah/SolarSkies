@@ -28,7 +28,7 @@ services:
 
   redpanda:
     profiles: ["stream"]
-    image: docker.redpanda.com/redpandadata/redpanda:latest
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
     container_name: solarskies-redpanda
     command:
       - redpanda

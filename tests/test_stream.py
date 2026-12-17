@@ -7,7 +7,7 @@ test_stream_replay    replaying the topic adds 0 rows; offsets are committed onl
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from deltalake import DeltaTable
@@ -104,7 +104,7 @@ def test_poller_publishes_only_new_readings():
 
 
 def test_to_message_keeps_metadata():
-    msg = to_message(reading("20261211120000"), datetime(2026, 12, 11, 11, tzinfo=timezone.utc))
+    msg = to_message(reading("20261211120000"), datetime(2026, 12, 11, 11, tzinfo=UTC))
     assert msg["device_time"] == "20261211120000" and msg["ps_id"] == 1730443
 
 
@@ -126,7 +126,7 @@ class FakeConsumer:
 def messages(n, start=0):
     out = []
     for i in range(start, start + n):
-        r = to_message(reading(f"202612111{i:02d}000", p24=float(i)), datetime(2026, 12, 11, tzinfo=timezone.utc))
+        r = to_message(reading(f"202612111{i:02d}000", p24=float(i)), datetime(2026, 12, 11, tzinfo=UTC))
         out.append(Message(json.dumps(r).encode(), 0, i))
     return out
 
@@ -169,3 +169,115 @@ def test_offsets_not_committed_when_write_fails(s3, monkeypatch):
     with pytest.raises(RuntimeError):
         writer.run_once(consumer, uri, s)
     assert consumer.commits == 0 and consumer.committed == 0   # the batch will be re-read
+
+
+# --- P1: dead letters, separate stream lineage, bounded MERGE, poller backoff ----------------------
+
+class FakeDeadLetters:
+    def __init__(self, fail=False):
+        self.sent, self.fail = [], fail
+
+    def send(self, message, error):
+        if self.fail:
+            raise RuntimeError("pv.dead unavailable")
+        self.sent.append((message, error))
+
+
+def test_to_rows_splits_bad_messages():
+    from solarskies.stream.writer import to_rows
+    good = messages(2)
+    bad = [Message(b"{not json", 0, 10),
+           Message(json.dumps({"ps_key": "x"}).encode(), 0, 11),                          # no device_time
+           Message(json.dumps({**json.loads(good[0].value), "device_time": "yesterday"}).encode(), 0, 12)]
+    table, dead = to_rows(good + bad, datetime(2026, 12, 11, tzinfo=UTC), "b1")
+    assert table.num_rows == 2
+    assert [m.offset for m, _ in dead] == [10, 11, 12]
+    assert all(err for _, err in dead)
+
+
+@pytest.mark.infra
+def test_poison_message_goes_to_dlq(s3):
+    s, uri = s3
+    consumer = FakeConsumer([*messages(1), Message(b"\xff garbage", 0, 1), *messages(1, start=2)])
+    dlq = FakeDeadLetters()
+    assert run_once(consumer, uri, s, dead_letters=dlq) == 2
+    assert [m.offset for m, _ in dlq.sent] == [1]
+    assert consumer.committed == 3                        # the poison message no longer blocks the partition
+
+
+@pytest.mark.infra
+def test_offsets_not_committed_when_dlq_fails(s3):
+    s, uri = s3
+    consumer = FakeConsumer([Message(b"garbage", 0, 0)])
+    with pytest.raises(RuntimeError):
+        run_once(consumer, uri, s, dead_letters=FakeDeadLetters(fail=True))
+    assert consumer.commits == 0
+
+
+@pytest.mark.infra
+def test_stream_lineage_is_its_own_table(s3):
+    """The writer and the batch pipeline never commit to the same Delta table (no commit lock on S3)."""
+    from solarskies.governance import Governance
+    s, uri = s3
+    gov = Governance(settings=s, prefix=("_test", uuid.uuid4().hex, "governance"))
+    run_once(FakeConsumer(messages(2)), uri, s, gov=gov)
+    opts = s.storage_options
+    assert DeltaTable.is_deltatable(gov.uri("lineage_stream"), storage_options=opts)
+    assert not DeltaTable.is_deltatable(gov.uri("lineage"), storage_options=opts)
+    row = DeltaTable(gov.uri("lineage_stream"), storage_options=opts).to_pyarrow_table().to_pylist()[0]
+    assert row["step"] == "bronze_stream" and row["rows"] == 2
+
+
+@pytest.mark.infra
+def test_merge_skips_old_files(s3):
+    """Dedup only looks at files that can hold the batch's device_times; replays still add 0 rows."""
+    from solarskies.stream.writer import write_micro_batch
+    s, uri = s3
+    for i in range(4):                                          # 4 earlier micro-batches -> 4 files
+        write_micro_batch(messages(1, start=i), uri, s)
+    stats = {}
+    assert write_micro_batch(messages(1, start=5), uri, s, stats=stats) == 1
+    assert stats["num_target_files_skipped_during_scan"] >= 3
+    assert write_micro_batch([*messages(4), *messages(1, start=5)], uri, s) == 0   # full replay: nothing new
+
+
+def test_poller_backoff():
+    from solarskies.stream.poller import next_delay
+    assert next_delay(0, 300) == 300                            # healthy: the normal interval
+    assert [next_delay(n, 300) for n in range(1, 7)] == [30, 60, 120, 240, 300, 300]
+    assert next_delay(3, 60) == 120                             # doubling from 30 s ...
+    assert next_delay(9, 60) == 300                             # ... capped at max(interval, 5 min)
+    assert next_delay(9, 900) == 900
+
+
+def test_poller_loop_logs_and_backs_off(caplog):
+    from solarskies.stream.poller import run_loop
+
+    class Flaky:
+        client = type("C", (), {"logins": 1})()
+        last_device_time = None
+
+        def __init__(self):
+            self.calls = 0
+
+        def poll_once(self):
+            self.calls += 1
+            if self.calls <= 2:
+                raise ConnectionError("gateway down")
+            return 1
+
+    sleeps = []
+    with caplog.at_level("ERROR", logger="poller"):
+        run_loop(Flaky(), interval=300, sleep=sleeps.append, iterations=4)
+    assert sleeps == [30, 60, 300, 300]
+    assert sum("gateway down" in r.message for r in caplog.records) == 2
+
+
+@pytest.mark.infra
+def test_batch_ids_unique_within_a_second(s3):
+    s, uri = s3
+    from solarskies.stream.writer import write_micro_batch
+    for i in range(3):                                     # three flushes well inside one second
+        write_micro_batch(messages(1, start=i), uri, s)
+    ids = DeltaTable(uri, storage_options=s.storage_options).to_pyarrow_table().column("_batch_id").to_pylist()
+    assert len(set(ids)) == 3

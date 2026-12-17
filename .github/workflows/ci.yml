@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-unit:
+    name: Lint + unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      # no .env and no SeaweedFS here: infra tests skip, the rest must pass
+      - run: uv run pytest -q -rs
+
+  infra:
+    name: Pipeline on SeaweedFS + Redpanda (synthetic data)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOLARSKIES_SYNTHETIC: "1"
+      SOLARSKIES_RAW_DIR: ${{ github.workspace }}/data/synthetic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Throwaway .env for the CI containers
+        run: |
+          {
+            echo "S3_ENDPOINT=http://127.0.0.1:8333"
+            echo "S3_ACCESS_KEY=$(openssl rand -hex 12)"
+            echo "S3_SECRET_KEY=$(openssl rand -hex 24)"
+            echo "S3_BUCKET=solarskies"
+            echo "REDPANDA_BROKERS=127.0.0.1:19092"
+            echo "SUPERSET_SECRET_KEY=unused-in-ci"
+            echo "SUPERSET_ADMIN_PASSWORD=unused-in-ci"
+          } > .env
+      - run: docker compose --profile stream up -d --wait seaweedfs redpanda
+      - run: uv run python scripts/make_synthetic_data.py "$SOLARSKIES_RAW_DIR"
+      - name: Infra tests (a skip here means the containers were not reachable)
+        run: |
+          uv run pytest -q -rs -m infra | tee pytest.log
+          if grep -q "not reachable" pytest.log; then echo "::error::infra tests skipped"; exit 1; fi
+      - if: failure()
+        run: docker compose --profile stream logs --tail 100

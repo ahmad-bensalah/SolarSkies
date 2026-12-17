@@ -1,6 +1,8 @@
 """T7: governance. Three Delta tables under governance/:
 
-  lineage   one row per write: step, source table@version, target table@version, batches, rows
+  lineage         one row per batch-pipeline write: step, source table@version, target table@version, batches, rows
+  lineage_stream  the same for the stream writer: a table of its own, because SeaweedFS has no commit lock
+                  and two processes appending to one Delta table at once can lose a commit
   quality   one row per (Silver run, batch, rule): rows checked, rows failed
   catalog   one row per Delta table in the bucket: layer, version, rows, partitions, schema, constraints
 
@@ -13,7 +15,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pyarrow as pa
@@ -43,7 +45,7 @@ SKIP_PREFIXES = ("_test/", "governance/catalog/")
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass
@@ -67,8 +69,9 @@ class Governance:
         return uri
 
     def lineage(self, step: str, target: str, target_version: int, rows: int, batches: list[str],
-                source: str | None = None, source_version: int | None = None, **details) -> None:
-        self._append("lineage", [{
+                source: str | None = None, source_version: int | None = None, table: str = "lineage",
+                **details) -> None:
+        self._append(table, [{
             "run_id": self.run_id, "logged_at": _now(), "step": step,
             "source_table": self.table_name(source) if source else None, "source_version": source_version,
             "target_table": self.table_name(target), "target_version": target_version,
@@ -121,10 +124,10 @@ def build_catalog(settings: S3Settings | None = None, prefix: tuple[str, ...] = 
             "table_path": path, "layer": layer, "name": name, "version": dt.version(),
             "rows": sum(x or 0 for x in n_rows), "files": len(dt.file_uris()),
             "partition_columns": list(meta.partition_columns),
-            "columns": json.dumps({f.name: str(f.type) for f in dt.schema().to_arrow()}),
+            "columns": json.dumps({f.name: str(f.type) for f in pa.schema(dt.schema().to_arrow())}),
             "constraints": json.dumps({k: v for k, v in meta.configuration.items() if k.startswith("delta.constraints.")}),
             "last_operation": last.get("operation"),
-            "last_commit": datetime.fromtimestamp(last["timestamp"] / 1000, timezone.utc),
+            "last_commit": datetime.fromtimestamp(last["timestamp"] / 1000, UTC),
             "cataloged_at": now,
         })
     table = pa.Table.from_pylist(rows, schema=CATALOG_SCHEMA)

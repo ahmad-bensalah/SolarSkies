@@ -5,6 +5,12 @@ Marts:
   weather_vs_pv      month x radiation band x temperature band: PV per unit of sunlight, by weather
   performance_ratio  one row per month: PR, availability, data-quality counts
 
+Live marts (from silver/pv_live, rebuilt whole by run_live: one overwrite commit each):
+  live_hourly        one row per hour of live readings: readings, coverage, mean and peak power, energy
+  energy_daily       one energy timeline: history days from daily_yield, plus live days that history
+                     does not cover, with a `source` column. daily_yield itself stays history-only, because
+                     the business questions read its weather columns and live days have none.
+
 Note on PR: the weather station measures horizontal radiation (GHI), while the panels are
 tilted. So pr_ghi = energy / (kWp x GHI) is not the IEC plane-of-array PR: it rises above 1 in
 winter (low sun favours tilted panels) and sits near 0.8 in summer. A true PR needs the panel
@@ -105,6 +111,71 @@ MARTS: dict[str, str] = {
 }
 
 
+READINGS_PER_HOUR = 12        # the poller runs every 5 minutes
+
+LIVE_MARTS: dict[str, str] = {
+    "live_hourly": f"""
+        SELECT site_id, month,
+            ts_local::DATE                                         AS day,
+            hour(ts_local)                                         AS hour_local,
+            date_trunc('hour', ts_utc)                             AS hour_utc,
+            count(*)                                               AS readings,
+            round(least(count(*) / {READINGS_PER_HOUR}, 1) * 100, 1) AS coverage_pct,
+            round(avg(pv_total_w), 2)                              AS avg_power_w,
+            max(pv_total_w)                                        AS peak_w,
+            round(avg(pv_total_w) / 1000, 4)                       AS energy_kwh,
+            max(ts_local)                                          AS last_reading_local
+        FROM live GROUP BY ALL
+    """,
+    "energy_daily": """
+        WITH lh AS (SELECT site_id, month, day, sum(energy_kwh) AS energy_kwh FROM live_hourly GROUP BY ALL)
+        SELECT site_id, month, day, energy_kwh, 'history' AS source FROM history
+        UNION ALL
+        SELECT site_id, month, day, round(energy_kwh, 4), 'live' FROM lh
+        WHERE day NOT IN (SELECT day FROM history)
+    """,
+}
+
+
+def compute_live(live: pa.Table, history_daily: pa.Table | None = None) -> dict[str, pa.Table]:
+    """Pure: silver/pv_live (+ Gold daily_yield) -> live_hourly and energy_daily."""
+    con = duckdb.connect()
+    con.execute("SET TimeZone = 'UTC'")
+    con.register("live", live)
+    if history_daily is None:
+        con.execute("CREATE TEMP TABLE history (site_id VARCHAR, month VARCHAR, day DATE, energy_kwh DOUBLE)")
+    else:
+        con.register("history", history_daily.select(["site_id", "month", "day", "energy_kwh"]))
+    hourly = con.sql(f"SELECT * FROM ({LIVE_MARTS['live_hourly']}) ORDER BY ALL").to_arrow_table()
+    con.register("live_hourly", hourly)
+    return {"live_hourly": hourly,
+            "energy_daily": con.sql(f"SELECT * FROM ({LIVE_MARTS['energy_daily']}) ORDER BY ALL").to_arrow_table()}
+
+
+def run_live(settings: S3Settings | None = None, live: str | None = None, gold_prefix: tuple[str, ...] = ("gold",),
+             gov: Governance | None = None) -> dict[str, int]:
+    """Rebuild the live marts from silver/pv_live. Returns {} when there is no live data yet."""
+    from solarskies.silver_live import LIVE_SILVER
+    s = settings or s3_settings()
+    opts = s.storage_options
+    live = live or s.table_uri(*LIVE_SILVER)
+    if not DeltaTable.is_deltatable(live, storage_options=opts):
+        return {}
+    live_dt = DeltaTable(live, storage_options=opts)
+    daily_uri = s.table_uri(*gold_prefix, "daily_yield")
+    history = (DeltaTable(daily_uri, storage_options=opts).to_pyarrow_table()
+               if DeltaTable.is_deltatable(daily_uri, storage_options=opts) else None)
+    versions = {}
+    for name, table in compute_live(live_dt.to_pyarrow_table(), history).items():
+        uri = s.table_uri(*gold_prefix, name)
+        write_deltalake(uri, table, mode="overwrite", schema_mode="overwrite", storage_options=opts)
+        versions[name] = DeltaTable(uri, storage_options=opts).version()
+        if gov:
+            gov.lineage("gold_live", target=uri, target_version=versions[name], rows=table.num_rows, batches=[],
+                        source=live, source_version=live_dt.version(), mode="overwrite")
+    return versions
+
+
 def gold_uri(name: str, settings: S3Settings | None = None) -> str:
     return (settings or s3_settings()).table_uri("gold", name)
 
@@ -141,7 +212,7 @@ def run(
     qt = (DeltaTable(quarantine, storage_options=opts).to_pyarrow_table()
           if DeltaTable.is_deltatable(quarantine, storage_options=opts) else None)
     months = sorted(months or set(sv.column("month").to_pylist()))
-    in_scope = lambda t: t.filter(pa.compute.is_in(t.column("month"), pa.array(months)))  # noqa: E731
+    in_scope = lambda t: t.filter(pa.compute.is_in(t.column("month"), pa.array(months)))
     marts = compute(in_scope(sv), in_scope(qt) if qt is not None else None)
 
     versions = {}

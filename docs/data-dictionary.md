@@ -70,13 +70,43 @@ flowchart LR
 | `Rain_mm` is a running total: it rises during an event, holds flat, and resets to 0 at any hour (59 resets) | 5,832 | Silver derives `rain_mm_hour` = increase since the previous hour, or the new value after a reset |
 | One event reaches 402 mm (20/01, mostly within 2 hours) | 1 event | Quarantine hours where `rain_mm_hour > 100`: `rain_out_of_range` |
 | PM10 986, AQI 588 | few | Keep, since dust events happen in Sfax, but flag them as `aq_extreme` |
-| Negative PV | 0 | CHECK constraint `pv_total >= 0` (demo 4) |
+| Negative PV | 0 | CHECK constraints on the real `silver/pv_hourly`: `ts_utc` present, `0 <= pv_total_w <= 1100`, `humidity_pct` null or 0–100 (demo 4 shows a rejected write) |
 | PV1 + PV2 ≠ total | 0 | Rule kept as a guard |
 
 Technical id for the Silver MERGE: `site_id + ts_utc`, where `site_id` is a constant for this plant and `ts_utc` is `Timestamp` converted from Africa/Tunis.
 
-## 4. Open questions for the data owner
+## 4. Live readings (stream path)
+
+`getPVInverterRealTimeData` returns each requested point as `p<id>`. The writer keeps them all in
+`bronze/pv_live.points_json`; [`stream/points.py`](../src/solarskies/stream/points.py) maps them to Silver:
+
+| Point | Name | Unit | Silver column | Device type (public iSolarCloud catalog) |
+|---|---|---|---|---|
+| 51303 | Microinverter active power | W | `pv_total_w` (1st choice) | microinverter |
+| 51346 | Microinverter yield today | kWh | `yield_today_kwh` | microinverter |
+| 51302 | Microinverter total yield | kWh | `yield_total_kwh` | microinverter |
+| 13003 | Total DC power | W | `pv_total_w` (2nd choice) | hybrid inverter |
+| 24 | Total active power | W | `pv_total_w` (3rd choice) | string inverter |
+| 13119 | Load power | W | not used: house load, not PV output | hybrid inverter |
+
+The poller asks for `SUNGROW_POINT_IDS` (default `13003,13119`). Those are hybrid-inverter points in the
+public catalog, so for this microinverter check once which ids answer:
+`uv run python scripts/sungrow_probe.py --ps-key 1730443_55_1_1 --points 51303,51346,13003,13119`,
+then set `SUNGROW_POINT_IDS` in `.env`. A reading with no power point fails `pv_missing_daylight` and goes
+to `silver/quarantine_live`, so a wrong point list shows up there at once.
+
+`silver/pv_live`: `site_id`, `ts_utc` (= `device_time` − 1 h), `ts_local`, `month`, `pv_total_w`,
+`power_point` (which id gave it), `yield_today_kwh`, `yield_total_kwh`, `dev_fault_status`, `polled_at`,
+`_batch_id`, `_bronze_ingested_at`. The live feed has no weather or per-input values, so of the 7 rules
+only `pv_missing_daylight` and `pv_out_of_range` can fail.
+
+`gold/live_hourly`: one row per hour with `readings`, `coverage_pct` (readings / 12), `avg_power_w`,
+`peak_w`, `energy_kwh` (mean power × 1 h). `gold/energy_daily`: `day`, `energy_kwh`, `source`
+(`history` from `daily_yield`, or `live` for days history does not cover).
+
+## 5. Open questions for the data owner
 1. ~~Local time or UTC?~~ **Local time**: the plant is set to GMT+1 and the API's `device_time` is local.
 2. What does AYS stand for, and how were the 37 values filled in?
 3. `Rain_mm` is a running total per rain event. What resets it, and is the unit mm or 0.1 mm? 402 mm on 20/01 is far above Sfax's yearly rainfall.
 4. ~~Capacity?~~ **1 kWp** (from the API), one Sungrow S1000S-L microinverter with 2 inputs (= PV1, PV2).
+5. Which iSolarCloud point ids does this microinverter answer (see section 4)?

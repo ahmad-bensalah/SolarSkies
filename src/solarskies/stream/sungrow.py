@@ -28,7 +28,7 @@ class SungrowSettings:
         return f"SungrowSettings(base_url={self.base_url!r})"
 
     @classmethod
-    def from_env(cls) -> "SungrowSettings":
+    def from_env(cls) -> SungrowSettings:
         def need(name: str) -> str:
             value = os.environ.get(name)
             if not value:
@@ -68,7 +68,7 @@ class SungrowClient:
 
     def call(self, path: str, body: dict) -> dict:
         """Call with the current token; on any API error, log in again once and retry (expired token)."""
-        for attempt in (1, 2):
+        for _attempt in (1, 2):
             if self.token is None:
                 self.login()
             resp = self._post(path, {"token": self.token, **body})

@@ -12,7 +12,7 @@ demo/gdpr_gold. The register, demo/erasure_register, is kept between runs.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -64,7 +64,7 @@ def run(ctx: DemoContext | None = None) -> dict:
         try:
             ctx.table(uri, 0).to_pyarrow_table()
             v0_error = None
-        except Exception as e:  # noqa: BLE001 - shown in the demo output
+        except Exception as e:
             v0_error = type(e).__name__
         out[layer] = {"table": "/".join([*ctx.prefix, name]), "before": before, "after": after,
                       "still_in_v0": still_in_v0, "files_removed": len(removed),
@@ -73,7 +73,7 @@ def run(ctx: DemoContext | None = None) -> dict:
         register.append({"request_id": request_id, "ticket": TICKET, "subject": f"indoor sensor readings of {DAY}",
                          "table_path": out[layer]["table"], "rows_deleted": before - after,
                          "delete_version": delete_version, "files_vacuumed": len(removed),
-                         "old_versions_readable": v0_error is None, "erased_at": datetime.now(timezone.utc)})
+                         "old_versions_readable": v0_error is None, "erased_at": datetime.now(UTC)})
 
     reg_uri = ctx.sibling("erasure_register")
     write_deltalake(reg_uri, pa.Table.from_pylist(register, schema=REGISTER_SCHEMA), mode="append",
