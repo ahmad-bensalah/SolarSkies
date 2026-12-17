@@ -10,6 +10,7 @@
 - The MERGE only reads files that can hold the batch's readings (device_time >= the batch minimum),
   so its cost stays flat as the table grows.
 - Lineage goes to governance/lineage_stream: this process is the only writer of that table.
+- About once a day it compacts and vacuums its own two tables (it is their only writer, so this is safe).
 
 Run: uv run python -m solarskies.stream.writer [--flush-seconds 300] [--once]
 """
@@ -20,6 +21,7 @@ import argparse
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -27,6 +29,7 @@ from typing import Protocol
 import pyarrow as pa
 from deltalake import DeltaTable, write_deltalake
 
+from solarskies import logs
 from solarskies.config import S3Settings, s3_settings
 from solarskies.governance import Governance
 from solarskies.storage import ensure_bucket
@@ -152,6 +155,23 @@ def run_once(consumer: Consumer, uri: str, settings: S3Settings, max_messages: i
     return inserted
 
 
+MAINTAIN_EVERY_S = 24 * 3600
+
+
+def maybe_maintain(last: float | None, now: float, uris: list[str], settings: S3Settings,
+                   every_s: float = MAINTAIN_EVERY_S) -> float | None:
+    """Compact + vacuum the stream's own tables when `every_s` has passed. Returns the new 'last' time."""
+    if last is not None and now - last < every_s:
+        return last
+    from solarskies.maintenance import maintain
+    for uri in uris:
+        if DeltaTable.is_deltatable(uri, storage_options=settings.storage_options):
+            m = maintain(uri, settings)
+            log.info("maintenance %s: files %d -> %d, vacuumed %d", uri, m.files_before, m.files_after,
+                     m.files_vacuumed)
+    return now
+
+
 class KafkaDeadLetters:
     """pv.dead: the original bytes, with the error and the source offset in the headers."""
 
@@ -200,10 +220,11 @@ def main() -> None:
     ap.add_argument("--flush-seconds", type=int, default=int(os.environ.get("WRITER_FLUSH_SECONDS", "300")))
     ap.add_argument("--once", action="store_true", help="write one micro-batch and exit")
     args = ap.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logs.setup("%(asctime)s %(name)s %(message)s")
     s = s3_settings()
     ensure_bucket(settings=s)
     uri, consumer, gov, dlq = s.table_uri(*LIVE_TABLE), KafkaConsumer(), Governance(), KafkaDeadLetters()
+    own_tables, last_maintained = [uri, gov.uri("lineage_stream")], time.time()   # first pass after a day
     try:
         while True:
             n = run_once(consumer, uri, s, timeout=10 if args.once else args.flush_seconds, gov=gov,
@@ -211,6 +232,7 @@ def main() -> None:
             log.info("micro-batch: %d new row(s) in %s", n, "/".join(LIVE_TABLE))
             if args.once:
                 break
+            last_maintained = maybe_maintain(last_maintained, time.time(), own_tables, s)
     finally:
         consumer.close()
 

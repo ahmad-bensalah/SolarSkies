@@ -1,6 +1,7 @@
 """T4: Bronze -> Silver (typed, cleaned, deduplicated) + Quarantine.
 
-Incremental: only Bronze batches not yet in Silver/Quarantine are processed.
+Incremental: only Bronze batches not yet in Silver/Quarantine are processed, and only their partitions
+(plus the batch just before each, for the previous-hour rain value) are read from Bronze.
 Silver is written with MERGE on the technical id (site_id, ts_utc): new rows only,
 so a replay inserts nothing. Rows failing any rule go to Quarantine with the rule names.
 
@@ -20,10 +21,12 @@ from deltalake import DeltaTable, write_deltalake
 from solarskies.bronze import bronze_uri
 from solarskies.config import S3Settings, s3_settings
 from solarskies.governance import Governance
+from solarskies.sources import DEFAULT_SITE_ID
 
-SITE_ID = "1730443"          # iSolarCloud ps_id, Faculté des Sciences Sfax
+SITE_ID = DEFAULT_SITE_ID    # iSolarCloud ps_id, Faculté des Sciences Sfax: for rows that carry no site id
 CAPACITY_W = 1000.0          # 1 kWp (from the API)
 UTC_OFFSET_HOURS = 1         # Africa/Tunis, no DST
+LATITUDE, LONGITUDE = 34.74, 10.76   # Sfax, for the sun position (gold performance ratio)
 LOW_LIGHT_WM2 = 50.0         # below this, a null PV reading means "inverter not started"
 VI_TOLERANCE = 0.10          # |V*I - P| / max(P, 20 W)
 
@@ -88,7 +91,7 @@ WITH ordered AS (
     SELECT *, lag("Rain_mm") OVER (ORDER BY "Timestamp") AS _rain_prev FROM dedup
 )
 SELECT
-    '{SITE_ID}'                                                     AS site_id,
+    coalesce(_site_id, '{SITE_ID}')                                 AS site_id,
     ("Timestamp" - INTERVAL {UTC_OFFSET_HOURS} HOUR)::TIMESTAMPTZ   AS ts_utc,
     "Timestamp"                                                     AS ts_local,
     strftime("Timestamp", '%Y-%m')                                  AS month,
@@ -140,6 +143,7 @@ FROM lagged
 class SilverResult:
     batches: list[str]
     silver_rows: int = 0
+    bronze_rows_read: int = 0
     quarantine_rows: int = 0
     rule_counts: dict[str, int] = field(default_factory=dict)
     silver_version: int | None = None
@@ -147,9 +151,11 @@ class SilverResult:
 
 
 def _bronze_columns(bronze: pa.Table) -> pa.Table:
-    """Older Bronze snapshots (before 2026-07) have no PV_imputed column."""
+    """Older Bronze snapshots have no PV_imputed (before 2026-07) or _site_id (before multi-site) column."""
     if "PV_imputed" not in bronze.column_names:
         bronze = bronze.append_column("PV_imputed", pa.nulls(bronze.num_rows, pa.int8()))
+    if "_site_id" not in bronze.column_names:
+        bronze = bronze.append_column("_site_id", pa.nulls(bronze.num_rows, pa.string()))
     return bronze
 
 
@@ -198,6 +204,18 @@ def batch_stats(good: pa.Table, bad: pa.Table) -> dict[str, tuple[int, int]]:
     return {b: (n, q) for b, (n, q) in sorted(stats.items())}
 
 
+CDF = {"delta.enableChangeDataFeed": "true"}
+
+
+def ensure_cdf(uri: str, opts: dict) -> bool:
+    """Turn on the Change Data Feed, so Gold can find every changed month (corrections, erasures included)."""
+    dt = DeltaTable(uri, storage_options=opts)
+    if dt.metadata().configuration.get("delta.enableChangeDataFeed") == "true":
+        return False
+    dt.alter.set_table_properties(CDF)
+    return True
+
+
 def ensure_constraints(uri: str, opts: dict) -> list[str]:
     """Add the CHECK constraints the table does not have yet. Returns the names added."""
     dt = DeltaTable(uri, storage_options=opts)
@@ -206,6 +224,17 @@ def ensure_constraints(uri: str, opts: dict) -> list[str]:
     if missing:
         dt.alter.add_constraint(missing)
     return list(missing)
+
+
+def read_set(all_batches: list[str], todo: list[str]) -> list[str]:
+    """The Bronze partitions Silver must read: the new batches and, for each, the batch just before it
+    (batch ids sort in time order), whose last hour feeds the rain window."""
+    keep = set(todo)
+    for b in todo:
+        i = all_batches.index(b)
+        if i > 0:
+            keep.add(all_batches[i - 1])
+    return sorted(keep)
 
 
 def _processed_batches(uris: list[str], opts: dict) -> set[str]:
@@ -263,22 +292,25 @@ def run(
 
     write_dim_site(silver.rsplit("/", 1)[0] + "/dim_site", opts)
     bronze_dt = DeltaTable(bronze, storage_options=opts)
-    bronze_table = bronze_dt.to_pyarrow_table()
-    all_batches = sorted(set(bronze_table.column("_batch_id").to_pylist()))
+    all_batches = sorted({p["_batch_id"] for p in bronze_dt.partitions()})        # metadata only
     done = set() if reprocess else _processed_batches([silver, quarantine], opts)
     todo = [b for b in all_batches if b not in done]
     result = SilverResult(batches=todo)
     if not todo:
         if DeltaTable.is_deltatable(silver, storage_options=opts):
+            ensure_cdf(silver, opts)              # tables created before the CDF and the constraints get them
+            ensure_constraints(silver, opts)
             result.silver_version = DeltaTable(silver, storage_options=opts).version()
         return result
 
+    bronze_table = bronze_dt.to_pyarrow_table(filters=[("_batch_id", "in", read_set(all_batches, todo))])
+    result.bronze_rows_read = bronze_table.num_rows
     good, bad, counts = transform(bronze_table, todo)
     if bad.num_rows:
         bad = bad.set_column(bad.schema.get_field_index("_quarantined_at"), "_quarantined_at",
                              pa.array([datetime.now(UTC)] * bad.num_rows, pa.timestamp("us", tz="UTC")))
     result.silver_version = _merge_new_rows(silver, good, KEY, opts, ["month"])
-    if ensure_constraints(silver, opts):
+    if ensure_cdf(silver, opts) | bool(ensure_constraints(silver, opts)):
         result.silver_version = DeltaTable(silver, storage_options=opts).version()
     quarantine_version = _merge_new_rows(quarantine, bad, (*KEY, "_batch_id"), opts, ["month"])
     result.silver_rows, result.quarantine_rows, result.rule_counts = good.num_rows, bad.num_rows, counts

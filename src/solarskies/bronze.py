@@ -45,6 +45,7 @@ def with_metadata(table: pa.Table, b: Batch, ingested_at: datetime) -> pa.Table:
         .append_column("_source_file", pa.array([b.source_file] * n, pa.string()))
         .append_column("_ingested_at", pa.array([ingested_at] * n, pa.timestamp("us", tz="UTC")))
         .append_column("_schema_version", pa.array([b.schema_version] * n, pa.int8()))
+        .append_column("_site_id", pa.array([b.site_id] * n, pa.string()))
     )
 
 

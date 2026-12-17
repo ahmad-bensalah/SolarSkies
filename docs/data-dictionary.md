@@ -110,3 +110,7 @@ only `pv_missing_daylight` and `pv_out_of_range` can fail.
 3. `Rain_mm` is a running total per rain event. What resets it, and is the unit mm or 0.1 mm? 402 mm on 20/01 is far above Sfax's yearly rainfall.
 4. ~~Capacity?~~ **1 kWp** (from the API), one Sungrow S1000S-L microinverter with 2 inputs (= PV1, PV2).
 5. Which iSolarCloud point ids does this microinverter answer (see section 4)?
+6. Performance ratio above 1 in winter. Transposing the station's horizontal radiation to the panel plane
+   does not remove it: for every tilt from 30 to 90 degrees facing SE, S or SW, January PR stays at 1.5
+   or more (gold `pr_poa`). Is the radiation sensor shaded at low sun, or is the plant larger than 1 kWp?
+   And what are the real tilt and azimuth (`PANEL_TILT_DEG`, `PANEL_AZIMUTH_DEG`)?

@@ -124,3 +124,19 @@ def test_live_end_to_end():
     assert [(h["readings"], h["energy_kwh"]) for h in hourly] == [(12, 0.5)]
     daily = DeltaTable(uri("gold", "energy_daily"), storage_options=s.storage_options).to_pyarrow_table().to_pylist()
     assert [(d["source"], d["energy_kwh"]) for d in daily] == [("live", 0.5)]
+
+
+def test_site_id_comes_from_the_reading():
+    b = live_bronze((T0, {"p51303": 400.0}))
+    other = b.set_column(b.schema.get_field_index("ps_id"), "ps_id", pa.array([9999999], pa.int64()))
+    other = other.set_column(other.schema.get_field_index("ps_key"), "ps_key", pa.array(["9999999_55_1_1"]))
+    good, _, _ = silver_live.transform(pa.concat_tables([b, other]))
+    assert sorted(good.column("site_id").to_pylist()) == ["1730443", "9999999"]
+
+
+def test_batch_site_id_defaults_for_old_bronze():
+    from test_silver_rules import bronze, row
+    good, _, _ = batch_transform(bronze(row()))                     # Bronze written before _site_id existed
+    assert good.column("site_id").to_pylist() == ["1730443"]
+    with_site = bronze(row()).append_column("_site_id", pa.array(["4242"]))
+    assert batch_transform(with_site)[0].column("site_id").to_pylist() == ["4242"]

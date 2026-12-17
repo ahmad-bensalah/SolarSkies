@@ -27,6 +27,7 @@ from deltalake import CommitProperties, DeltaTable, write_deltalake
 from solarskies import gold
 from solarskies.config import S3Settings, s3_settings
 from solarskies.governance import Governance
+from solarskies.lock import batch_lock
 
 # table -> column holding the local timestamp or day
 TABLES = {
@@ -103,7 +104,9 @@ def main() -> None:
     ap.add_argument("--ticket", required=True, help="request reference, kept in the register and the commits")
     ap.add_argument("--dry-run", action="store_true", help="count the rows only; change nothing")
     args = ap.parse_args()
-    for r in erase(args.day, args.ticket, dry_run=args.dry_run):
+    with batch_lock():
+        report = erase(args.day, args.ticket, dry_run=args.dry_run)
+    for r in report:
         print(f"{r['table_path']:<28} rows={r['rows_deleted']!s:<5} vacuumed={r['files_vacuumed']}")
     print("dry run: nothing changed" if args.dry_run else "done; logged in governance/erasure_register")
 

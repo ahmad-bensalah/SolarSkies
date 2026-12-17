@@ -1,0 +1,8 @@
+[Unit]
+Description=SolarSkies health check (alerts through ntfy when NTFY_URL is set in .env)
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+Environment=SOLARSKIES_LOG_FORMAT=json PYTHONUNBUFFERED=1
+ExecStart=@ROOT@/.venv/bin/python -m solarskies.health

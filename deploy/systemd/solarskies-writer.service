@@ -1,0 +1,13 @@
+[Unit]
+Description=SolarSkies Redpanda pv.raw -> bronze/pv_live
+After=docker.service network-online.target
+
+[Service]
+WorkingDirectory=@ROOT@
+Environment=SOLARSKIES_LOG_FORMAT=json PYTHONUNBUFFERED=1
+ExecStart=@ROOT@/.venv/bin/python -m solarskies.stream.writer
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

@@ -69,6 +69,7 @@ def test_silver_incremental(env):
     r2 = silver.run(settings=s, **u)
     assert r1.batches == [b.batch_id for b in BATCHES[:6]]
     assert r2.batches == ["2026-07", "2026-08"]
+    assert r2.bronze_rows_read == 720 + 744 + 744      # new batches + the batch before (rain lag), not all 8
     sv = table(u["silver"], s).to_pyarrow_table()
     assert sv.num_rows + table(u["quarantine"], s).to_pyarrow_table().num_rows == 5832
     assert "pv_imputed" in sv.column_names
@@ -87,3 +88,17 @@ def test_dim_site(env):
     d = dim.to_pyarrow_table()
     facts = table(u["silver"], s).to_pyarrow_table(columns=["site_id"])
     assert d.num_rows == 1 and set(facts.column("site_id").to_pylist()) == set(d.column("site_id").to_pylist())
+
+
+def test_incremental_equals_full(env):
+    """Reading only new partitions (+ the previous batch) gives the same Silver as reading everything."""
+    s, u = env
+    load_all(batches=BATCHES[:6], uri=u["bronze"], settings=s)
+    silver.run(settings=s, **u)
+    load_all(batches=BATCHES, uri=u["bronze"], settings=s)
+    silver.run(settings=s, **u)
+    inc = table(u["silver"], s).to_pyarrow_table().sort_by("ts_utc")
+    full, _, _ = silver.transform(table(u["bronze"], s).to_pyarrow_table())
+    full = full.sort_by("ts_utc")
+    cols = ["ts_utc", "pv_total_w", "rain_mm_hour", "pv_fill"]
+    assert inc.select(cols).equals(full.select(cols))
