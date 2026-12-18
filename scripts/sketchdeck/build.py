@@ -370,7 +370,7 @@ from historical and live data, reliably, historised and auditable?</p></div>
 
     # 06 limits and risks
     risks = [("volume", "a stream makes many small files → OPTIMIZE + Z-order", False),
-             ("write concurrency", "no commit lock on SeaweedFS → one writer per table", False),
+             ("write concurrency", "conditional commits → checked at start, alerted", False),
              ("security", "local, no TLS → secrets only in .env, never in git", False),
              ("VACUUM", "0 h retention deletes the history too → only for erasures, logged", True),
              ("data", "live API returns no values · panel tilt unknown", False)]
@@ -378,8 +378,10 @@ from historical and live data, reliably, historised and auditable?</p></div>
               + '<div class="rules a2" style="width:100%;margin-top:34px">'
               + "".join(f'<div class="rule-row{" danger" if d else ""}"><p><span class="k">{a}</span> · {b}</p></div>' for a, b, d in risks) + "</div>",
               "Volume: the data is small, 5,832 rows, but a live feed every five minutes creates many small files; demo 6 compacts them. "
-              "Concurrency: delta-rs on SeaweedFS has no commit lock, so two writers on one table could lose a commit; we keep one writer per "
-              "table, which is why the stream writes to its own Bronze table. Security: everything is local, without TLS; secrets live only in "
+              "Concurrency: delta-rs writes each commit file with If-None-Match, and SeaweedFS refuses the second writer of a version, "
+              "so delta-rs retries instead of overwriting: four writers racing a hundred commits lost none. Every writing job checks "
+              "this at start and the health check alerts if the store stops refusing. A file lock still runs the batch jobs one at a "
+              "time, so OPTIMIZE never fails a running MERGE with a conflict. Security: everything is local, without TLS; secrets live only in "
               "the .env file, which git ignores. VACUUM with zero retention deletes the files of every older version, so time travel before an "
               "erasure is lost: we run it only for erasure requests and log each one. Data limits: the live API answers with timestamps but no "
               "values for this microinverter, and the panel tilt is unknown."))
