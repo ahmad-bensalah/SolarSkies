@@ -24,7 +24,7 @@ from solarskies.config import ROOT, S3Settings, s3_settings
 from solarskies.governance import Governance, build_catalog, catalog_markdown
 from solarskies.lock import batch_lock
 from solarskies.sources import BATCHES
-from solarskies.storage import delete_prefix, ensure_bucket
+from solarskies.storage import check_commit_guard, delete_prefix, ensure_bucket
 
 LAYERS = ("bronze/pv_hourly", "silver", "gold", "governance")
 EXIT_GATE = 2
@@ -68,6 +68,7 @@ def main() -> None:
 def _run(args) -> None:
 
     ensure_bucket()
+    check_commit_guard()
     if args.reset:
         for prefix in LAYERS:
             log.info(f"reset {prefix}: {delete_prefix(prefix)} objects deleted")

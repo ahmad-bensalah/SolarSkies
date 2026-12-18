@@ -32,7 +32,7 @@ from deltalake import DeltaTable, write_deltalake
 from solarskies import logs
 from solarskies.config import S3Settings, s3_settings
 from solarskies.governance import Governance
-from solarskies.storage import ensure_bucket
+from solarskies.storage import check_commit_guard, ensure_bucket
 from solarskies.stream.poller import TOPIC
 
 LIVE_TABLE = ("bronze", "pv_live")
@@ -223,6 +223,7 @@ def main() -> None:
     logs.setup("%(asctime)s %(name)s %(message)s")
     s = s3_settings()
     ensure_bucket(settings=s)
+    check_commit_guard(s)
     uri, consumer, gov, dlq = s.table_uri(*LIVE_TABLE), KafkaConsumer(), Governance(), KafkaDeadLetters()
     own_tables, last_maintained = [uri, gov.uri("lineage_stream")], time.time()   # first pass after a day
     try:

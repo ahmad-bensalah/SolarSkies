@@ -216,7 +216,7 @@ def test_offsets_not_committed_when_dlq_fails(s3):
 
 @pytest.mark.infra
 def test_stream_lineage_is_its_own_table(s3):
-    """The writer and the batch pipeline never commit to the same Delta table (no commit lock on S3)."""
+    """The writer and the batch pipeline never commit to the same Delta table (no retries against each other)."""
     from solarskies.governance import Governance
     s, uri = s3
     gov = Governance(settings=s, prefix=("_test", uuid.uuid4().hex, "governance"))

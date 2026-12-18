@@ -28,6 +28,7 @@ from solarskies import gold
 from solarskies.config import S3Settings, s3_settings
 from solarskies.governance import Governance
 from solarskies.lock import batch_lock
+from solarskies.storage import check_commit_guard
 
 # table -> column holding the local timestamp or day
 TABLES = {
@@ -104,6 +105,8 @@ def main() -> None:
     ap.add_argument("--ticket", required=True, help="request reference, kept in the register and the commits")
     ap.add_argument("--dry-run", action="store_true", help="count the rows only; change nothing")
     args = ap.parse_args()
+    if not args.dry_run:
+        check_commit_guard()
     with batch_lock():
         report = erase(args.day, args.ticket, dry_run=args.dry_run)
     for r in report:

@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/SeaweedFS-S3-0A6FD6?logo=data%3Aimage%2Fpng%3Bbase64%2CiVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAMAAAC7IEhfAAAAwFBMVEUBaMcBV7IDdNUATKQBRpwFY7sCfOEThcxw5PM0ptdUx%2Bds1u%2F7%2FP4nh8uO6PUQc70ol9ICguta1OxCtd0AAABnxekZldRHqdxWuOOL2fEAXcKl6%2FcAVaodpdw3ueNYl9Srx%2BW71OwARJoBRpwAXrgAXboAYr0BZMMBg%2Bsgarg4fcQ9wuhGicyMuOGa9fkARpoBXboAVf8BYb8Ef%2BUAhOgCgOQhruB1pthiseOj%2BfrG3PHQ4PHL%2F%2F%2Fj7fcAAAAAAAC8HtRXAAAAQHRSTlP%2B%2Fv%2F%2B%2Fv7%2B%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2Fv%2F%2FwD%2F%2F%2F%2F%2F%2F%2F%2F%2FA%2F%2F%2F%2F%2F%2F%2FObc6Xjq3t%2F%2F%2F%2F%2F%2F%2F%2F165A7U8OF%2F%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FwAAK5zh1gAAAglJREFUeNqF04eSozAMAFBJRmsMwRBK6u5ms%2F22XO%2Fl%2F3%2FrhEMzcHNihkyGh2QJGz6Unx6Xy7M6aBAwjIf78hzKL8sZ50OAuxI%2BN%2Bzf%2BYAZ%2BBYeZx35EOE9zNbdZJ5jRISzGbe2NHYN9B3ZeOJO0GeQ%2FagmzsFxv5u3JyiPW%2BbgZC7VCeLL6wGxh9P5RdZqcYfFYvHaw9H6XGlrNzvAnwIXMAdlzquaJja0CeKxhjwD62Sri%2Foeh2GEmIj7NlPaVdVf5XdnwjAkRDo84RSe%2BtAX0gaQwDUyKuQJhCFsaiMf%2F7yMIDQbRq9aGLNb5ZXyYP2QvrcQKYwdxKtfTw1U0NXdVVuBuoaFwBwHC0TlYLO%2B5PdmRwIxCfM8LFSmB66G7UahvUspnzCXIHwm9YZbpwabnvZ7QnnP5FGUF5g%2Bp%2BroelEO9kF2n9TNFZEEq%2FQylYyqcT60MmXmItpE8qnpkhR2Lhietq3dgkhTFEYKZpIROzeEuLbbSlYvUBJqY%2Fq6gQ8hjuOKVWIMKTYmG%2BTzIGMiMkIxhDrLJGHvAv9cUhXHa8wM8SojzwWek2stk0lNyivdsMYFk%2FNr8oQzZt0WDnzYOWSZYYKsvbod7J2k1KgxTUcumDiVkfxLceSCExvsPExdV2MXwAP4rtuAnlM3cA8wz7x8wTWUdxM5cUq9K%2BG8vP34v3w31%2BX5X6RfH8t48vcNAAAAAElFTkSuQmCC" alt="SeaweedFS S3">
   <img src="https://img.shields.io/badge/Superset-dashboards-20A6C9?logo=apachesuperset&logoColor=white" alt="Apache Superset">
   <a href="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml"><img src="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-132-2F855A?logo=pytest&logoColor=white" alt="132 tests">
+  <img src="https://img.shields.io/badge/tests-137-2F855A?logo=pytest&logoColor=white" alt="137 tests">
 </p>
 
 <p align="center">
@@ -141,7 +141,7 @@ journalctl --user -u solarskies-pipeline -o cat   # JSON logs, one run_id per ru
 
 | Job | What it does |
 |---|---|
-| Batch lock | The pipeline, maintenance and erasure share a file lock (`data/.batch.lock`), so only one batch job writes at a time. delta-rs has no commit lock on S3, so one writer per table is a rule, not a habit. |
+| Batch lock | The pipeline, maintenance and erasure share a file lock (`data/.batch.lock`), so only one batch job writes at a time: OPTIMIZE against a running MERGE would fail one of them with a conflict. |
 | Maintenance | `python -m solarskies.maintenance` compacts and vacuums the batch tables, with 7 days of retention. The stream writer compacts its own tables once a day. |
 | Health | `python -m solarskies.health` checks the age of the live data (in daylight), the consumer lag, the dead letters, the age of the last batch and the quarantine rate. It appends the result to `governance/health`, exits 1 on an alert, and posts the alerts to `NTFY_URL` when it is set. |
 | Logs | With `SOLARSKIES_LOG_FORMAT=json`, every line is JSON. The pipeline's `run_id` is the same in the logs and in `governance/lineage`. |
@@ -346,8 +346,11 @@ systemd, uv, Docker Compose and GitHub Actions.
 
 ## Limits
 
-- delta-rs has no commit lock on S3, so each table has one writer. The batch
-  lock covers the batch jobs, and the stream writer owns its own tables.
+- Concurrent commits rely on the store refusing a second write under
+  `If-None-Match: *`. SeaweedFS 4.48 does; every writing job checks it at
+  start and refuses to run on a store that does not. Conflicting jobs on one
+  table still fail rather than wait, so the batch lock serializes them on one
+  machine. Running batch jobs on several machines would need a shared lock.
 - The performance ratio is above 1 in winter, and the panel angle does not
   explain it. Until the data owner answers, read the winter values with care.
 - The live path needs iSolarCloud API keys. The point ids the microinverter

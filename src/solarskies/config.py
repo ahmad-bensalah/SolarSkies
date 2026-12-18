@@ -38,7 +38,9 @@ class S3Settings:
             "AWS_SECRET_ACCESS_KEY": self.secret_key,
             "AWS_REGION": "us-east-1",
             "AWS_ALLOW_HTTP": "true",
-            "AWS_S3_ALLOW_UNSAFE_RENAME": "true",  # no commit lock on SeaweedFS: one writer per table
+            # No locking option: delta-rs writes each commit file with If-None-Match: *, so two writers
+            # can never both take the same version. storage.check_commit_guard() verifies the store
+            # honours it.
         }
 
     def table_uri(self, *parts: str) -> str:

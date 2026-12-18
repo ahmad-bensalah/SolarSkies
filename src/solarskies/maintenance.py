@@ -1,6 +1,8 @@
 """Table maintenance: OPTIMIZE (compact small files) then VACUUM (delete files no version needs any more).
 
-SeaweedFS has no commit lock, so maintenance must never commit to a table while its writer does:
+A commit that races another one on the same table is never lost (see storage.check_commit_guard), but
+OPTIMIZE against a running MERGE fails one of the two with a conflict. So maintenance does not commit to a
+table while its writer does:
 - batch tables (bronze/pv_hourly, silver, gold, governance): this job, which holds the same file lock as
   the batch pipeline (solarskies.lock), so the two never run at the same time;
 - stream tables (bronze/pv_live, governance/lineage_stream): the stream writer compacts them itself,
@@ -24,6 +26,7 @@ from solarskies import logs
 from solarskies.config import S3Settings, s3_settings
 from solarskies.governance import discover_tables
 from solarskies.lock import batch_lock
+from solarskies.storage import check_commit_guard
 
 STREAM_TABLES = ("bronze/pv_live", "governance/lineage_stream")
 SKIP = ("demo/", "governance/catalog")
@@ -60,6 +63,7 @@ def batch_tables(settings: S3Settings, root: str = "") -> list[str]:
 
 def run(settings: S3Settings | None = None, root: str = "", retention_hours: int = RETENTION_HOURS) -> list[Maintained]:
     s = settings or s3_settings()
+    check_commit_guard(s)
     with batch_lock():
         return [maintain(s.table_uri(p), s, retention_hours) for p in batch_tables(s, root)]
 

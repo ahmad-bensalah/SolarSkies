@@ -1,6 +1,7 @@
-"""One batch job at a time: the pipeline and the maintenance job both commit to the batch tables, and
-SeaweedFS has no commit lock, so they take this file lock first. A second job waits (up to `timeout`
-seconds), then fails instead of racing.
+"""One batch job at a time. The pipeline, maintenance and erasure all commit to the batch tables. A commit
+is never lost when two of them race (storage.check_commit_guard), but conflicting ones fail: OPTIMIZE or an
+erasure DELETE against a running MERGE makes one job stop with a conflict error. So they take this file
+lock first. A second job waits (up to `timeout` seconds), then fails instead of racing.
 """
 
 from __future__ import annotations

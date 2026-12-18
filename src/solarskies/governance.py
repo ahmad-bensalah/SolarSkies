@@ -1,8 +1,8 @@
 """T7: governance. Three Delta tables under governance/:
 
   lineage         one row per batch-pipeline write: step, source table@version, target table@version, batches, rows
-  lineage_stream  the same for the stream writer: a table of its own, because SeaweedFS has no commit lock
-                  and two processes appending to one Delta table at once can lose a commit
+  lineage_stream  the same for the stream writer: a table of its own, so the stream and the batch jobs
+                  never retry against each other's commits
   quality   one row per (Silver run, batch, rule): rows checked, rows failed
   catalog   one row per Delta table in the bucket: layer, version, rows, partitions, schema, constraints
 

@@ -7,6 +7,8 @@ Metrics:
   dead_letters       messages in pv.dead (any is worth a look)
   batch_age_h        hours since the batch pipeline last wrote (governance/lineage)
   quarantine_pct     quarantine rate of the latest Silver batch (governance/quality)
+  commit_guard       1 when the object store accepts a second write under If-None-Match: * (concurrent
+                     Delta commits could then be lost), 0 when it refuses it as it should
 
 A metric that cannot be measured (Redpanda down, table missing) is recorded as null and raises its own
 alert, so silence never means "fine". Alerts go to ntfy when NTFY_URL is set (e.g. https://ntfy.sh/<topic>),
@@ -32,6 +34,7 @@ from solarskies import logs
 from solarskies.config import S3Settings, s3_settings
 from solarskies.governance import Governance
 from solarskies.silver import UTC_OFFSET_HOURS
+from solarskies.storage import CommitGuardError, check_commit_guard
 
 log = logging.getLogger("health")
 HEALTH_SCHEMA = pa.schema([
@@ -48,6 +51,7 @@ class Thresholds:
     batch_age_h: float = 26           # the pipeline runs hourly; a day plus margin before alerting
     quarantine_pct: float = 20
     daylight_local: tuple[int, int] = (8, 17)
+    commit_guard: float = 0
 
     @classmethod
     def from_env(cls) -> Thresholds:
@@ -108,6 +112,17 @@ def measure_lake(settings: S3Settings, now: datetime, root: tuple[str, ...] = ()
     return out
 
 
+def measure_guard(settings: S3Settings) -> dict[str, float | None]:
+    try:
+        check_commit_guard(settings)
+        return {"commit_guard": 0.0}
+    except CommitGuardError:
+        return {"commit_guard": 1.0}
+    except Exception as e:  # store unreachable: recorded as "could not be measured"
+        log.warning("commit guard not checked: %s", e)
+        return {"commit_guard": None}
+
+
 def measure_kafka(brokers: str | None = None, group: str = "solarskies-bronze") -> dict[str, float | None]:
     """Consumer lag on pv.raw and the size of pv.dead; None for each when Redpanda cannot be reached."""
     try:
@@ -146,7 +161,7 @@ def run(settings: S3Settings | None = None, now: datetime | None = None, kafka: 
         thresholds: Thresholds | None = None, root: tuple[str, ...] = ()) -> list[dict]:
     s = settings or s3_settings()
     now = now or datetime.now(UTC)
-    metrics = measure_lake(s, now, root)
+    metrics = measure_lake(s, now, root) | measure_guard(s)
     if kafka:
         metrics |= measure_kafka()
     rows = evaluate(metrics, now, thresholds or Thresholds.from_env())
