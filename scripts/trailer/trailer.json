@@ -1,0 +1,229 @@
+{
+  "bpm": 120,
+  "key": "D minor",
+  "fps": 30,
+  "brand": {
+    "name": "SolarSkies",
+    "tagline": "Every number, *traced.*",
+    "logo": "../../assets/solarskies-logo.svg"
+  },
+  "theme": {
+    "accent": "#1E8FD6",
+    "accent2": "#5CB8F0",
+    "alert": "#E5574D",
+    "warn": "#F2B33D"
+  },
+  "scenes": [
+    {
+      "type": "hook",
+      "image": "../../assets/screenshots/performance-ratio.png",
+      "toast": "Performance ratio above 1",
+      "highlights": [
+        {
+          "label": "Jan 1.69",
+          "x": 0.147,
+          "y": 0.321,
+          "w": 0.035,
+          "h": 0.057
+        },
+        {
+          "label": "Feb 1.46",
+          "x": 0.248,
+          "y": 0.384,
+          "w": 0.035,
+          "h": 0.057
+        },
+        {
+          "label": "Mar 1.14",
+          "x": 0.348,
+          "y": 0.472,
+          "w": 0.035,
+          "h": 0.057
+        },
+        {
+          "label": "Physical limit: 1",
+          "x": 0.095,
+          "y": 0.53,
+          "w": 0.825,
+          "h": 0.02,
+          "tag": "right"
+        }
+      ]
+    },
+    {
+      "type": "headline",
+      "image": "../../assets/screenshots/performance-ratio.png",
+      "text": "January: 1.69. Above 1 is *impossible.*"
+    },
+    {
+      "type": "scanner",
+      "rows": [
+        "timestamp  PV_power_W  GHI_W/m²  T_air_°C  PM10_µg/m³",
+        "2026-01  2026-02  2026-03  2026-04  2026-05  2026-06",
+        "bronze  silver  gold  quarantine  lineage"
+      ]
+    },
+    {
+      "type": "logo",
+      "badge": "Delta Lake · DuckDB · Superset"
+    },
+    {
+      "type": "walkthrough",
+      "chip": "Real run, real plant data",
+      "steps": [
+        {
+          "image": "../../assets/screenshots/pipeline.png",
+          "caption": "Load.|Eight batches, Bronze to Gold.",
+          "focus": [
+            0.22,
+            0.24,
+            1.7
+          ],
+          "beats": 6
+        },
+        {
+          "image": "../../assets/screenshots/lineage.png",
+          "caption": "Trace.|Every write, version to version.",
+          "focus": [
+            0.48,
+            0.27,
+            1.3
+          ],
+          "beats": 6
+        },
+        {
+          "caption": "Quarantine.|101 of 5,832 hours flagged.",
+          "focus": [
+            0.22,
+            0.72,
+            1.8
+          ],
+          "beats": 6
+        },
+        {
+          "image": "../../assets/screenshots/health.png",
+          "caption": "Watch.|Checks alert, never silent.",
+          "focus": [
+            0.2,
+            0.2,
+            2.0
+          ],
+          "beats": 5
+        },
+        {
+          "image": "../../assets/screenshots/dashboard.png",
+          "caption": "Serve.|Gold marts in Superset.",
+          "focus": [
+            0.5,
+            0.42,
+            1.1
+          ],
+          "beats": 5
+        }
+      ]
+    },
+    {
+      "type": "pipeline",
+      "images": [
+        "../../assets/screenshots/pipeline.png",
+        "../../assets/screenshots/reliability.png",
+        "../../assets/screenshots/dashboard.png"
+      ],
+      "steps": [
+        {
+          "title": "Bronze",
+          "sub": "Raw monthly batches, append-only"
+        },
+        {
+          "title": "Silver",
+          "sub": "7 quality rules, quarantine"
+        },
+        {
+          "title": "Gold",
+          "sub": "Business marts, one commit each"
+        },
+        {
+          "title": "Governance",
+          "sub": "Lineage, catalog, GDPR erasure"
+        }
+      ]
+    },
+    {
+      "type": "feature",
+      "title": "GDPR",
+      "title2": "Erasure",
+      "text": "Delete one day everywhere, logged.",
+      "image": "../../assets/screenshots/demos.png",
+      "color": "accent2"
+    },
+    {
+      "type": "feature",
+      "title": "Safe",
+      "title2": "Commits",
+      "text": "Concurrent writers lose nothing.",
+      "image": "../../assets/screenshots/health.png",
+      "color": "accent"
+    },
+    {
+      "type": "stats",
+      "title": "Measured, not promised.",
+      "items": [
+        {
+          "label": "Quarantined",
+          "from": 0,
+          "to": 1.73,
+          "unit": "%",
+          "caption": "failed a quality rule",
+          "fill": 0.0173
+        },
+        {
+          "label": "Tests",
+          "from": 0,
+          "to": 137,
+          "caption": "run in CI",
+          "fill": 1
+        }
+      ],
+      "footnote": "One 1 kWp plant, Faculty of Sciences of Sfax, January to August 2026.",
+      "footnote2": "The winter ratio is still above 1: the question went to the data owner."
+    },
+    {
+      "type": "counter",
+      "from": 0,
+      "to": 5832,
+      "label": "hourly rows, every one checked",
+      "words": [
+        "Bronze",
+        "Silver",
+        "Gold",
+        "lineage",
+        "quarantine",
+        "time travel",
+        "GDPR",
+        "DuckDB",
+        "Superset",
+        "Delta Lake"
+      ],
+      "pills": [
+        {
+          "title": "No Java",
+          "sub": "No Spark, no JVM"
+        },
+        {
+          "title": "One laptop",
+          "sub": "Docker Compose + uv"
+        },
+        {
+          "title": "Public",
+          "sub": "Code on GitHub"
+        }
+      ]
+    },
+    {
+      "type": "endcard",
+      "sub": "Batch. Stream. Governed.",
+      "cta": "Read the code",
+      "url": "github.com/ahmad-bensalah/SolarSkies"
+    }
+  ]
+}

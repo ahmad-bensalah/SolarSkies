@@ -104,9 +104,9 @@ SQL: [`sql/questions/q8_performance_ratio.sql`](../sql/questions/q8_performance_
 
 | month | pr_ghi | energy_kwh | insolation_kwh_m2 | reading |
 |---|---|---|---|---|
-| 2026-01 | 1.6894 | 100.84 | 59.69 | tilt gain (winter sun) |
-| 2026-02 | 1.4602 | 101.55 | 69.545 | tilt gain (winter sun) |
-| 2026-03 | 1.1425 | 111.986 | 98.022 | tilt gain (winter sun) |
+| 2026-01 | 1.6894 | 100.84 | 59.69 | above 1: open question |
+| 2026-02 | 1.4602 | 101.55 | 69.545 | above 1: open question |
+| 2026-03 | 1.1425 | 111.986 | 98.022 | above 1: open question |
 | 2026-04 | 0.9293 | 130.975 | 140.934 | normal range |
 | 2026-05 | 0.8474 | 146.729 | 173.146 | normal range |
 | 2026-06 | 0.7804 | 144.219 | 184.794 | normal range |
