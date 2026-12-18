@@ -316,7 +316,7 @@ uv run pytest -q -rs
 uvx ruff check .
 ```
 
-There are 132 tests, one suite per task. Tests marked `infra` skip, with a
+There are 137 tests, one suite per task. Tests marked `infra` skip, with a
 reason, when SeaweedFS is not reachable. Tests marked `realdata` check values
 of the real files. On every push to `main` and every pull request, CI lints
 and runs the unit tests, then starts SeaweedFS and Redpanda and runs the
