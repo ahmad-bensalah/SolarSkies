@@ -183,48 +183,48 @@ DuckDB answers them on the Gold tables. The SQL is in
   <tr>
     <td width="50%" valign="top">
       <b>Dashboard</b><br>
-      Total energy, energy per month and per day, and output by temperature, in Apache Superset.<br><br>
+      Energy per month, per day, by temperature.<br><br>
       <img src="assets/screenshots/dashboard.png" alt="Superset dashboard: total energy 1,021 kWh, monthly energy bars, daily energy and output per W/m2 by temperature">
     </td>
     <td width="50%" valign="top">
       <b>Performance ratio</b><br>
-      The winter values above 1 that start the scenario.<br><br>
+      The winter values above 1 of the story.<br><br>
       <img src="assets/screenshots/performance-ratio.png" alt="Line chart of the monthly performance ratio, 1.69 in January falling to about 0.8 in summer">
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <b>Data reliability</b><br>
-      Availability, quarantined, imputed and filled hours per month.<br><br>
+      Available, quarantined and filled hours.<br><br>
       <img src="assets/screenshots/reliability.png" alt="Table of data reliability per month">
     </td>
     <td width="50%" valign="top">
       <b>History and live</b><br>
-      One daily energy timeline, with a source column for history and live.<br><br>
+      One daily timeline for history and live.<br><br>
       <img src="assets/screenshots/energy-timeline.png" alt="Bar chart of energy per day, January to August">
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <b>Pipeline run</b><br>
-      A fresh run: 8 batches into Bronze, then Silver, quarantine and the Gold marts.<br><br>
+      A fresh run, from the files to Gold.<br><br>
       <img src="assets/screenshots/pipeline.png" alt="Terminal output of the pipeline loading 8 batches and building gold">
     </td>
     <td width="50%" valign="top">
       <b>Lineage and quality</b><br>
-      Each write as source@version to target@version, and the rows failed per rule.<br><br>
-      <img src="assets/screenshots/lineage.png" alt="Terminal output of the lineage log and the quality log">
+      Each write, version to version; rejects.<br><br>
+      <img src="assets/screenshots/lineage.png" alt="Terminal output of scripts/show.py lineage and rejects">
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <b>Health check</b><br>
-      Batch age, quarantine rate, consumer lag and dead letters. Live data alerts while the stream is off.<br><br>
+      Alerts on live data while the stream is off.<br><br>
       <img src="assets/screenshots/health.png" alt="Terminal output of the health check with one alert">
     </td>
     <td width="50%" valign="top">
       <b>Delta Lake demos</b><br>
-      MERGE correction, GDPR erasure, CHECK constraint, time travel.<br><br>
+      GDPR erasure, CHECK constraint, time travel.<br><br>
       <img src="assets/screenshots/demos.png" alt="Terminal output of the Delta Lake demos">
     </td>
   </tr>
@@ -232,8 +232,8 @@ DuckDB answers them on the Gold tables. The SQL is in
 
 The live tiles of the dashboard stay empty until the stream runs with
 iSolarCloud keys. Rebuild the screenshots with Superset running:
-`uv run --with playwright python assets/src/screenshots.py superset`, then
-`... terminal` for the command output kept in `assets/src/terminal/`.
+`uv run --with playwright --with pillow python assets/src/screenshots.py superset`,
+then `... terminal` for the command output kept in `assets/src/terminal/`.
 
 ## Local setup
 
