@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" width="900" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">A winter morning with SolarSkies</title>
+  <desc id="desc">Three panels. 1: Amira's dashboard shows a performance ratio of 1.69 in January, above the limit of 1. 2: she asks where the number comes from, and the lineage walks it back from gold to silver to bronze to one source file, with only 8 January hours in quarantine. 3: with the panel angle set, January still stays at 1.5 or more, so the angle is not the cause, and she sends one precise question to the data owner.</desc>
+  <defs>
+    <filter id="sketch" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="11"/>
+      <feDisplacementMap in="SourceGraphic" scale="2.2"/>
+    </filter>
+    <style>
+      .ink { fill: none; stroke: #1F2937; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      .thin { fill: none; stroke: #475569; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .panel { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 2.5; }
+      .cap { font-family: 'Kalam', 'Comic Sans MS', sans-serif; font-size: 15.5px; fill: #1F2937; }
+      .capb { font-family: 'Kalam', 'Comic Sans MS', sans-serif; font-size: 15.5px; font-weight: 700; fill: #4F46E5; }
+      .mono { font-family: 'Kalam', 'Comic Sans MS', sans-serif; font-size: 13.5px; fill: #1F2937; }
+      .monob { font-family: 'Kalam', 'Comic Sans MS', sans-serif; font-size: 13.5px; font-weight: 700; }
+    </style>
+  </defs>
+
+  <!-- ===================== Panel 1: a ratio above 1 ===================== -->
+  <g transform="translate(15 18) rotate(-1.2 140 150)">
+    <rect class="panel" x="0" y="0" width="280" height="300" rx="6"/>
+    <g filter="url(#sketch)">
+      <!-- wall screen with the monthly performance ratio -->
+      <rect class="ink" x="112" y="26" width="154" height="124" rx="4"/>
+      <line class="thin" x1="122" y1="134" x2="258" y2="134"/>
+      <rect class="thin" x="192" y="38" width="62" height="12" rx="2"/>
+      <!-- Jan..Aug: winter bars go above 1.0 -->
+      <rect x="124" y="66" width="12" height="68" fill="#E11D48"/>
+      <rect x="141" y="76" width="12" height="58" fill="#E11D48"/>
+      <rect x="158" y="88" width="12" height="46" fill="#E11D48"/>
+      <rect x="175" y="97" width="12" height="37" fill="#F59E0B"/>
+      <rect x="192" y="100" width="12" height="34" fill="#F59E0B"/>
+      <rect x="209" y="103" width="12" height="31" fill="#F59E0B"/>
+      <rect x="226" y="102" width="12" height="32" fill="#F59E0B"/>
+      <rect x="243" y="100" width="12" height="34" fill="#F59E0B"/>
+      <!-- the limit: PR = 1 -->
+      <path d="M120 94 H258" stroke="#1F2937" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round"/>
+      <!-- Amira, hands on head -->
+      <circle class="ink" cx="62" cy="100" r="16"/>
+      <path class="ink" d="M55 106 Q62 100 69 106"/>
+      <path class="ink" d="M62 116 V182"/>
+      <path class="ink" d="M62 182 L48 236 M62 182 L76 236"/>
+      <path class="ink" d="M62 132 L40 112 L48 88"/>
+      <path class="ink" d="M62 132 L84 112 L76 88"/>
+      <!-- thought bubble -->
+      <circle class="thin" cx="92" cy="70" r="3"/>
+      <circle class="thin" cx="100" cy="56" r="5"/>
+      <ellipse class="thin" cx="96" cy="32" rx="16" ry="13"/>
+    </g>
+    <text x="91" y="38" class="capb" style="fill:#E11D48">?</text>
+    <text x="126" y="60" class="monob" style="fill:#E11D48">1.69</text>
+    <text x="230" y="90" class="mono">1.0</text>
+    <text x="20" y="262" class="cap">A winter morning. Amira's dashboard</text>
+    <text x="20" y="282" class="cap">shows <tspan class="capb">a PR of 1.69 in January</tspan>.</text>
+  </g>
+
+  <!-- ===================== Panel 2: walk the lineage ===================== -->
+  <g transform="translate(310 14) rotate(0.8 140 150)">
+    <rect class="panel" x="0" y="0" width="280" height="300" rx="6"/>
+    <g filter="url(#sketch)">
+      <!-- speech bubble -->
+      <rect class="ink" x="96" y="20" width="168" height="54" rx="12"/>
+      <path class="ink" d="M112 74 L96 92 L130 74"/>
+      <!-- laptop with the lineage: gold <- silver <- bronze <- file -->
+      <path class="ink" d="M118 112 L250 106 L254 190 L122 196 Z"/>
+      <path class="ink" d="M108 202 L266 194 L276 214 L104 222 Z"/>
+      <path d="M140 170 L166 140 L198 162 L230 132" fill="none" stroke="#94A3B8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 6"/>
+      <circle cx="140" cy="170" r="8" fill="#F59E0B"/>
+      <circle cx="166" cy="140" r="8" fill="#94A3B8"/>
+      <circle cx="198" cy="162" r="8" fill="#B45309"/>
+      <rect x="221" y="123" width="18" height="18" rx="3" fill="#4A9EED"/>
+      <!-- the month passed the quality gate: a check mark -->
+      <path d="M150 128 L156 134 L166 120" stroke="#0D9488" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Amira, typing -->
+      <circle class="ink" cx="58" cy="104" r="16"/>
+      <path class="ink" d="M58 120 V186"/>
+      <path class="ink" d="M58 186 L44 240 M58 186 L72 240"/>
+      <path class="ink" d="M58 136 L92 168 L116 204"/>
+      <path class="ink" d="M58 140 L84 182 L124 210"/>
+    </g>
+    <text x="112" y="42" class="mono">Where does this</text>
+    <text x="112" y="62" class="mono">1.69 come from?</text>
+    <text x="20" y="262" class="cap">Lineage: <tspan class="capb">gold, silver, bronze, file</tspan>.</text>
+    <text x="20" y="282" class="cap">Only 8 January hours quarantined.</text>
+  </g>
+
+  <!-- ===================== Panel 3: not the angle ===================== -->
+  <g transform="translate(605 18) rotate(-0.8 140 150)">
+    <rect class="panel" x="0" y="0" width="280" height="300" rx="6"/>
+    <g filter="url(#sketch)">
+      <!-- laptop with the answer -->
+      <path class="ink" d="M108 62 L266 56 L270 172 L112 178 Z"/>
+      <path class="ink" d="M98 184 L282 176 L292 198 L94 206 Z"/>
+      <!-- Amira, found it -->
+      <circle class="ink" cx="54" cy="104" r="16"/>
+      <path class="ink" d="M46 102 Q54 112 62 102"/>
+      <path class="ink" d="M54 120 V186"/>
+      <path class="ink" d="M54 186 L40 240 M54 186 L68 240"/>
+      <path class="ink" d="M54 134 L28 108 L22 84"/>
+      <path class="ink" d="M54 138 L90 160 L106 186"/>
+      <!-- sparkles -->
+      <path d="M20 66 L20 56 M15 61 L25 61" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/>
+      <path d="M38 76 L38 70 M35 73 L41 73" stroke="#4A9EED" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <text x="122" y="86" class="monob" style="fill:#E11D48">pr_poa, any tilt:</text>
+    <text x="122" y="106" class="mono">January still 1.5+</text>
+    <text x="122" y="126" class="mono">not the panel angle</text>
+    <text x="122" y="154" class="monob" style="fill:#0D9488">» ask the data owner</text>
+    <text x="20" y="262" class="cap">Clean rows, and not the angle.</text>
+    <text x="20" y="282" class="cap"><tspan class="capb">One precise question</tspan> for the owner.</text>
+  </g>
+</svg>

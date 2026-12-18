@@ -1,0 +1,7 @@
+ALERT live_age_min: could not be measured
+ok    batch_age_h: 10.81 <= 26
+ok    quarantine_pct: 2.02 <= 20
+ok    consumer_lag: 0 <= 50
+ok    dead_letters: 0 <= 0
+ALERT live_age_min: could not be measured
+exit=1

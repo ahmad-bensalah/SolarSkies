@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/SeaweedFS-S3-2F855A" alt="SeaweedFS S3">
   <img src="https://img.shields.io/badge/Superset-dashboards-20A6C9?logo=apachesuperset&logoColor=white" alt="Apache Superset">
   <a href="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml"><img src="https://github.com/ahmad-bensalah/SolarSkies/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-130-2F855A?logo=pytest&logoColor=white" alt="130 tests">
+  <img src="https://img.shields.io/badge/tests-132-2F855A?logo=pytest&logoColor=white" alt="132 tests">
 </p>
 
 <p align="center">
@@ -44,23 +44,20 @@ produce, and how much should they have produced given the weather?
 
 ## A winter morning
 
-The dashboard shows a performance ratio of 1.69 for January. A 1 kWp plant
-cannot produce more than the sunlight allows, so something is wrong. The
-question is what.
+<p align="center">
+  <img src="assets/scenario.svg" alt="Three panels. Amira's dashboard shows a performance ratio of 1.69 in January, above the limit of 1. She asks where the number comes from, and the lineage walks it back from gold to silver to bronze to one source file, with only 8 January hours quarantined. With the panel angle set, January still stays at 1.5 or more, so it is not the angle, and she sends one precise question to the data owner." width="900">
+</p>
 
-The gold mart says how the number was built. It comes from a version of
-`silver/pv_hourly`, which came from batch `2026-01` of `bronze/pv_hourly`,
-which came from one named file. The lineage log records every step. The
-quarantine table shows that no row of that month broke a rule, so each
-reading is valid on its own.
-
-The next suspect is the panel angle. Set `PANEL_TILT_DEG` and
-`PANEL_AZIMUTH_DEG`, and the mart also computes `pr_poa`, against the
-radiation on the panel plane instead of on the horizontal sensor. For every
-tilt from 30 to 90 degrees, facing south-east, south or south-west, January
-stays at 1.5 or more. So the angle does not explain it: either the sensor
-reads low in winter, or the plant is bigger than 1 kWp. The question now
-waits for the data owner, in [the data dictionary](docs/data-dictionary.md).
+The numbers in the panels are the real ones. On horizontal radiation, January's
+performance ratio is 1.69 (`gold/performance_ratio`, `pr_ghi`). The lineage log
+links that mart to one Silver version, one Bronze batch and one source file.
+Only 8 of January's 744 hours are in quarantine, far below the gate, so the
+ratio does not come from bad rows. Set
+`PANEL_TILT_DEG` and `PANEL_AZIMUTH_DEG`, and the mart also computes `pr_poa`,
+on the radiation that reaches the panel plane. For any tilt from 30 to 90
+degrees, facing south-east, south or south-west, January stays at 1.5 or
+more. So either the sensor reads low in winter, or the plant is bigger than
+1 kWp. The question is in [the data dictionary](docs/data-dictionary.md).
 
 ## Architecture
 
@@ -184,15 +181,59 @@ DuckDB answers them on the Gold tables. The SQL is in
 
 <table>
   <tr>
-    <td valign="top">
-      <b>Superset dashboard</b><br>
-      Monthly energy, daily yield and data quality, with the live readings next to the history.<br><br>
-      <img src="docs/dashboard.png" alt="SolarSkies Superset dashboard with monthly energy, daily yield and data quality charts">
+    <td width="50%" valign="top">
+      <b>Dashboard</b><br>
+      Total energy, energy per month and per day, and output by temperature, in Apache Superset.<br><br>
+      <img src="assets/screenshots/dashboard.png" alt="Superset dashboard: total energy 1,021 kWh, monthly energy bars, daily energy and output per W/m2 by temperature">
+    </td>
+    <td width="50%" valign="top">
+      <b>Performance ratio</b><br>
+      The winter values above 1 that start the scenario.<br><br>
+      <img src="assets/screenshots/performance-ratio.png" alt="Line chart of the monthly performance ratio, 1.69 in January falling to about 0.8 in summer">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Data reliability</b><br>
+      Availability, quarantined, imputed and filled hours per month.<br><br>
+      <img src="assets/screenshots/reliability.png" alt="Table of data reliability per month">
+    </td>
+    <td width="50%" valign="top">
+      <b>History and live</b><br>
+      One daily energy timeline, with a source column for history and live.<br><br>
+      <img src="assets/screenshots/energy-timeline.png" alt="Bar chart of energy per day, January to August">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Pipeline run</b><br>
+      A fresh run: 8 batches into Bronze, then Silver, quarantine and the Gold marts.<br><br>
+      <img src="assets/screenshots/pipeline.png" alt="Terminal output of the pipeline loading 8 batches and building gold">
+    </td>
+    <td width="50%" valign="top">
+      <b>Lineage and quality</b><br>
+      Each write as source@version to target@version, and the rows failed per rule.<br><br>
+      <img src="assets/screenshots/lineage.png" alt="Terminal output of the lineage log and the quality log">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Health check</b><br>
+      Batch age, quarantine rate, consumer lag and dead letters. Live data alerts while the stream is off.<br><br>
+      <img src="assets/screenshots/health.png" alt="Terminal output of the health check with one alert">
+    </td>
+    <td width="50%" valign="top">
+      <b>Delta Lake demos</b><br>
+      MERGE correction, GDPR erasure, CHECK constraint, time travel.<br><br>
+      <img src="assets/screenshots/demos.png" alt="Terminal output of the Delta Lake demos">
     </td>
   </tr>
 </table>
 
-Rebuild the dashboard with Superset running: `uv run python -m solarskies.dashboard`.
+The live tiles of the dashboard stay empty until the stream runs with
+iSolarCloud keys. Rebuild the screenshots with Superset running:
+`uv run --with playwright python assets/src/screenshots.py superset`, then
+`... terminal` for the command output kept in `assets/src/terminal/`.
 
 ## Local setup
 
@@ -275,7 +316,7 @@ uv run pytest -q -rs
 uvx ruff check .
 ```
 
-There are 130 tests, one suite per task. Tests marked `infra` skip, with a
+There are 132 tests, one suite per task. Tests marked `infra` skip, with a
 reason, when SeaweedFS is not reachable. Tests marked `realdata` check values
 of the real files. On every push to `main` and every pull request, CI lints
 and runs the unit tests, then starts SeaweedFS and Redpanda and runs the
@@ -293,6 +334,7 @@ whole pipeline on synthetic data.
 | [`deploy/`](deploy/) | systemd user units and their installer |
 | [`docker/`](docker/), `docker-compose.yml` | SeaweedFS, Redpanda, Superset |
 | [`docs/`](docs/) | Architecture diagram, data dictionary, catalog, answers, install guide |
+| [`assets/`](assets/) | Logo, the scenario, screenshots, and the scripts that make them |
 | [`scripts/`](scripts/) | Stream runner, API checks, synthetic data, and the scripts that rebuild the slides, the video and the guide |
 | [`deliverables/`](deliverables/) | The three submitted deliverables |
 

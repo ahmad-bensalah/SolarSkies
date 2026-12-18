@@ -1,0 +1,24 @@
+Demo 2: correction by MERGE + audit
+  bronze: correction batch 2026-04-corr appended (corrections/corrections_2026-04.csv), 721 rows, v1
+  silver: MERGE on site_id + ts_utc, hour 2026-04-01 09:00:00: pv_total_w 477.5 -> 429.75 (1 row updated, rows 694 -> 694)
+  history: MERGE | reason='meter re-sent the hour: corrected PV total' | ticket=DEMO-2
+  gold: April recomputed; energy by time travel v0 = 130.975 kWh, now = 130.927 kWh
+
+Demo 3: GDPR erasure in every layer + VACUUM + register
+  bronze erase 2026-05-12: 24 rows -> 0; version 0 still holds 24; VACUUM removed 1 file(s); v0 readable: False
+  silver erase 2026-05-12: 24 rows -> 0; version 0 still holds 24; VACUUM removed 1 file(s); v0 readable: False
+  gold   erase 2026-05-12:  1 rows -> 0; version 0 still holds 1; VACUUM removed 1 file(s); v0 readable: False
+  register: request a2dcc983 logged for 3 tables in demo/erasure_register (3 rows in total)
+
+Demo 4: CHECK constraint
+  table configuration: {'delta.constraints.pv_total_non_negative': 'pv_total_w >= 0'}
+  append a row with pv_total_w = -5: DeltaError: Generic DeltaTable error: External error: Invalid data found: 1 rows failed validation check.
+  no new version: True; rows 743 (= 743)
+
+Demo 5: history + time travel
+  history: [(0, 'WRITE'), (1, 'WRITE'), (2, 'WRITE')]
+  rows per version: {0: 744, 1: 1416, 2: 2160}
+  as of the timestamp after the first batch: 744 rows
+  RESTORE to v0 -> new version 3 (RESTORE), 744 rows
+
+… and demos 1 and 6: schema evolution, OPTIMIZE + Z-order

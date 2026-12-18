@@ -1,0 +1,20 @@
+lineage of run f69620d770a9
+  bronze     before_ays/merged_2026-01.csv  -> bronze/pv_hourly@v0  rows=744
+  bronze     before_ays/merged_2026-02.csv  -> bronze/pv_hourly@v1  rows=672
+  bronze     before_ays/merged_2026-03.csv  -> bronze/pv_hourly@v2  rows=744
+  bronze     before_ays/merged_2026-04.csv  -> bronze/pv_hourly@v3  rows=720
+  bronze     before_ays/merged_2026-05.csv  -> bronze/pv_hourly@v4  rows=744
+  bronze     before_ays/merged_2026-06.csv  -> bronze/pv_hourly@v5  rows=720
+  bronze     after_ays/merged_2026-07.csv   -> bronze/pv_hourly@v6  rows=744
+  bronze     after_ays/merged_2026-08.csv   -> bronze/pv_hourly@v7  rows=744
+  silver     bronze/pv_hourly@v7            -> silver/pv_hourly@v2  rows=5731
+  quarantine bronze/pv_hourly@v7            -> silver/quarantine@v0  rows=101
+  gold       silver/pv_hourly@v2            -> gold/daily_yield@v0  rows=243
+  gold       silver/pv_hourly@v2            -> gold/weather_vs_pv@v0  rows=80
+  gold       silver/pv_hourly@v2            -> gold/performance_ratio@v0  rows=8
+
+quality log: rows failed per rule
+  pv_missing_daylight      61   1.05 %
+  pv_power_inconsistent    36   0.62 %
+  rain_out_of_range         3   0.05 %
+  pv_without_sun            1   0.02 %

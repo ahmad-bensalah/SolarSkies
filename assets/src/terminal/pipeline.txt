@@ -1,0 +1,14 @@
+run f69620d770a9
+  bronze  2026-01 loaded   rows=744  v0
+  bronze  2026-02 loaded   rows=672  v1
+  bronze  2026-03 loaded   rows=744  v2
+  bronze  2026-04 loaded   rows=720  v3
+  bronze  2026-05 loaded   rows=744  v4
+  bronze  2026-06 loaded   rows=720  v5
+  bronze  2026-07 loaded   rows=744  v6
+  bronze  2026-08 loaded   rows=744  v7
+  silver  batches=8 +5731 rows, quarantine +101, v2
+  gold    daily_yield        v0 (8 month(s))
+  gold    weather_vs_pv      v0 (8 month(s))
+  gold    performance_ratio  v0 (8 month(s))
+  catalog 9 tables -> docs/catalog.md

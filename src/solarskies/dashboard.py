@@ -63,9 +63,10 @@ CHARTS: list[dict] = [
     # live tiles: the stream path, refreshed each time the pipeline and analysis run
     {"name": "Live: mean power in the latest hour (W)", "dataset": "live_hourly", "viz_type": "big_number_total",
      "params": {"metric": metric("ARG_MAX(avg_power_w, hour_utc)", "W"), "y_axis_format": ",.0f"}},
-    {"name": "Live: energy on the latest day (kWh)", "dataset": "live_hourly", "viz_type": "big_number_total",
+    # big number with a daily trendline: it shows the latest day (Superset refuses sub-queries in custom SQL)
+    {"name": "Live: energy on the latest day (kWh)", "dataset": "live_hourly", "viz_type": "big_number",
      "params": {"metric": metric("SUM(energy_kwh)", "kWh"), "y_axis_format": ",.2f",
-                "adhoc_filters": [where("day = (SELECT max(day) FROM live_hourly)")]}},
+                "x_axis": "day", "time_grain_sqla": "P1D", "show_trend_line": True}},
     {"name": "Energy per day, history and live (kWh)", "dataset": "energy_daily", "viz_type": "echarts_timeseries_bar",
      "params": {"x_axis": "day", "time_grain_sqla": "P1D", "metrics": [metric("SUM(energy_kwh)", "Energy (kWh)")],
                 "groupby": ["source"], "stack": "Stack", "row_limit": 2000}},
