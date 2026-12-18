@@ -368,7 +368,7 @@ systemd, uv, Docker Compose and GitHub Actions.
 | 1 | Installation guide (PDF, 7 pages, Linux / macOS and Windows) | [deliverables/1-installation-guide.pdf](deliverables/1-installation-guide.pdf) |
 | 2 | Presentation (20 slides + 3 annexes) | [deliverables/2-presentation.pdf](deliverables/2-presentation.pdf) |
 | 3 | Demonstration video (5:00, narrated) | [deliverables/3-demo-video.mp4](deliverables/3-demo-video.mp4) |
-| 4 | LinkedIn video (0:54, music, no voice) | [deliverables/4-linkedin-video.mp4](deliverables/4-linkedin-video.mp4) |
+| 4 | LinkedIn video (0:56, sketch style, music, no voice) | [deliverables/4-linkedin-video.mp4](deliverables/4-linkedin-video.mp4) |
 
 ## Context
 

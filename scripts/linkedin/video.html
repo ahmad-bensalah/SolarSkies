@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<!-- SolarSkies LinkedIn video, in the sketch style of the deck: white page, ink that draws itself,
+     Kalam handwriting, one accent colour, the alert colour only for the problem.
+     render.py loads this page, calls init(data) once, then seek(t) for every frame. -->
+<style>
+@font-face{font-family:Kalam;font-weight:300;src:url(../sketchdeck/fonts/kalam-latin-300-normal.woff2)}
+@font-face{font-family:Kalam;font-weight:400;src:url(../sketchdeck/fonts/kalam-latin-400-normal.woff2)}
+@font-face{font-family:Kalam;font-weight:700;src:url(../sketchdeck/fonts/kalam-latin-700-normal.woff2)}
+@font-face{font-family:'JetBrains Mono';font-weight:400;src:url(../sketchdeck/fonts/jetbrains-mono-latin-400-normal.woff2)}
+@font-face{font-family:'JetBrains Mono';font-weight:600;src:url(../sketchdeck/fonts/jetbrains-mono-latin-600-normal.woff2)}
+:root{--paper:#FFFFFF;--ink:#1E1E1E;--soft:#4A4A4A;--grey:#6E6E6E;--line:#9A9A9A;--accent:#1E8FD6;
+      --accent-fill:#D8E9F1;--alert:#C8433A;--alert-fill:#F3D9D6;--title:#14467A}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--paper)}
+#stage{position:absolute;inset:0;background:var(--paper);color:var(--ink);font-family:Kalam,cursive}
+.scene{position:absolute;inset:0;opacity:0}
+.abs{position:absolute}
+.title{position:absolute;left:128px;top:92px;margin:0;font:700 88px/1.05 Kalam;color:var(--title);white-space:nowrap}
+.rule{position:absolute;left:128px;top:206px;width:720px;height:10px;border-top:4px solid var(--ink);border-bottom:2px solid var(--line);box-sizing:border-box}
+.sub{position:absolute;left:128px;top:236px;margin:0;font:400 44px/1.25 Kalam;white-space:nowrap}
+.hl{color:var(--accent);font-weight:700}
+.al{color:var(--alert);font-weight:700}
+.foot{position:absolute;left:128px;right:128px;bottom:64px;display:flex;justify-content:space-between;
+      font:400 24px/1 'JetBrains Mono';color:var(--grey)}
+.card{position:absolute;background:#fff;border:3px solid var(--ink);border-radius:18px;overflow:hidden;box-sizing:border-box}
+.box{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.box p{margin:0;font:400 38px/1.1 Kalam}
+.box .cap{font:400 24px/1.2 Kalam;color:var(--grey);margin-top:4px}
+.mono{font-family:'JetBrains Mono',monospace;font-variant-ligatures:none}
+.row{white-space:pre;font:400 24px/38px 'JetBrains Mono';font-variant-ligatures:none;padding:0 14px;border-radius:8px}
+.verb{position:absolute;left:128px;font:700 96px/1 Kalam;color:var(--title)}
+.vcap{position:absolute;left:128px;width:520px;font:400 40px/1.25 Kalam}
+.num{font:700 120px/1 Kalam}
+.chip{position:absolute;border:3px dashed var(--line);border-radius:40px;padding:10px 30px;font:400 34px/1.2 Kalam;color:var(--soft);white-space:nowrap}
+svg{position:absolute;overflow:visible}
+</style></head>
+<body><div id="stage"></div>
+<script>
+const W = 1920, H = 1080;
+const cl = x => Math.max(0, Math.min(1, x));
+const p = (t, a, d) => cl((t - a) / d);
+const eo = x => 1 - Math.pow(1 - x, 3);
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const stage = document.getElementById('stage');
+const U = [];                                   // updaters: t -> styles
+const on = f => U.push(f);
+function h(tag, cls, parent, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; (parent || stage).appendChild(e); return e; }
+function css(e, o) { Object.assign(e.style, o); return e; }
+const NS = 'http://www.w3.org/2000/svg';
+function svg(parent, x, y, w, ht) { const s = document.createElementNS(NS, 'svg'); s.setAttribute('width', w); s.setAttribute('height', ht); s.setAttribute('viewBox', `0 0 ${w} ${ht}`); css(s, { left: x + 'px', top: y + 'px' }); parent.appendChild(s); return s; }
+function path(s, d, o = {}) {
+  const e = document.createElementNS(NS, 'path'); e.setAttribute('d', d); e.setAttribute('fill', o.fill || 'none');
+  e.setAttribute('stroke', o.stroke || '#1E1E1E'); e.setAttribute('stroke-width', o.width || 3);
+  e.setAttribute('stroke-linecap', 'round'); e.setAttribute('stroke-linejoin', 'round');
+  if (o.dash) { e.dataset.dash = o.dash }
+  s.appendChild(e); const L = e.getTotalLength(); e.dataset.len = L; return e;
+}
+// draw a path from 0 to k (pen on paper); dashed paths reveal through a mask-like dasharray
+function draw(e, k) {
+  const L = +e.dataset.len;
+  if (e.dataset.dash) { e.style.opacity = k > 0 ? 1 : 0; e.setAttribute('stroke-dasharray', e.dataset.dash); e.style.clipPath = `inset(0 ${100 - 100 * k}% 0 0)`; return; }
+  e.setAttribute('stroke-dasharray', `${L} ${L}`); e.setAttribute('stroke-dashoffset', L * (1 - k));
+}
+// handwriting: the line appears left to right
+function write(e, k) { e.style.clipPath = `inset(-30% ${100 - 100 * k}% -30% -2%)`; e.style.opacity = k > 0 ? 1 : 0; }
+function pop(e, k, dy = 24) { const q = eo(k); e.style.opacity = q; e.style.transform = `translateY(${dy * (1 - q)}px)`; }
+function rough(cx, cy, rx, ry, seed) {          // a hand-drawn loop, a little more than one turn
+  let d = ''; const n = 64;
+  for (let i = 0; i <= n * 1.12; i++) {
+    const a = -Math.PI * .7 + i / n * Math.PI * 2, j = 1 + .05 * Math.sin(i * .7 + seed) + .03 * Math.sin(i * 1.9 + seed * 2);
+    const x = cx + rx * j * Math.cos(a), y = cy + ry * j * Math.sin(a); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+  }
+  return d;
+}
+function arrow(s, x1, y1, x2, y2, o = {}) {
+  const line = path(s, `M${x1} ${y1} L${x2} ${y2}`, o);
+  const a = Math.atan2(y2 - y1, x2 - x1), L = 16;
+  const head = path(s, `M${x2 - L * Math.cos(a - .45)} ${y2 - L * Math.sin(a - .45)} L${x2} ${y2} L${x2 - L * Math.cos(a + .45)} ${y2 - L * Math.sin(a + .45)}`, { ...o, dash: null });
+  return k => { draw(line, cl(k / .8)); draw(head, cl((k - .8) / .2)); };
+}
+
+// ---------- scenes ----------
+const SCENES = [];
+function scene(a, b, n) {
+  const el = h('div', 'scene'); SCENES.push({ el, a, b });
+  const f = h('div', 'foot', el, `<span>SolarSkies · FSS · I3 Data Engineering</span><span>0${n}</span>`);
+  on(t => { const k = Math.min(p(t, a, .45), 1 - p(t, b - .45, .45)); el.style.opacity = k; el.style.transform = `translateY(${(1 - eo(p(t, a, .45))) * 18}px)`; el.style.visibility = k > 0 ? 'visible' : 'hidden'; });
+  return el;
+}
+function titleBlock(el, a, title, sub) {
+  const ti = h('h1', 'title', el, title), ru = h('div', 'rule', el), su = sub ? h('p', 'sub', el, sub) : null;
+  on(t => { write(ti, eio(p(t, a + .25, .8))); ru.style.clipPath = `inset(0 ${100 - 100 * eio(p(t, a + .9, .5))}% 0 0)`; if (su) write(su, eio(p(t, a + 1.3, .8))); });
+}
+
+function init(D) {
+  // 1 · the impossible number ------------------------------------------------------------
+  { const a = 0, el = scene(a, 7.6, 1);
+    titleBlock(el, a, 'January: 1.69', 'Above 1 is <span class="al">impossible.</span>');
+    const cw = 1000, ch = 625, card = h('div', 'card', el); css(card, { left: '800px', top: '290px', width: cw + 'px', height: ch + 'px' });
+    h('img', '', card).src = '../../assets/screenshots/performance-ratio.png';
+    css(card.firstChild, { width: '100%', height: '100%', objectFit: 'cover', display: 'block' });
+    const s = svg(card, 0, 0, cw, ch), k = cw / 1920;
+    const lim = path(s, `M${210 * k} ${648 * k} L${1765 * k} ${648 * k}`, { stroke: '#C8433A', width: 4, dash: '14 10' });
+    const ring = path(s, rough(316 * k, 419 * k, 42, 36, 1.3), { stroke: '#C8433A', width: 5 });
+    const lab = h('div', 'abs', card, 'limit = 1'); css(lab, { left: '780px', top: (648 * k - 52) + 'px', font: '700 36px Kalam', color: 'var(--alert)' });
+    const q = h('div', 'abs', card, '?!'); css(q, { left: (316 * k + 50) + 'px', top: (419 * k - 90) + 'px', font: '700 64px Kalam', color: 'var(--alert)' });
+    on(t => { const d = eo(p(t, a + .6, .8)); card.style.opacity = d; card.style.transform = `translateY(${40 * (1 - d)}px) rotate(${-1.2 * d}deg)`;
+      draw(lim, eio(p(t, a + 2.6, .9))); write(lab, p(t, a + 3.3, .5)); draw(ring, eio(p(t, a + 3.9, .8))); pop(q, p(t, a + 4.7, .4)); });
+  }
+  // 2 · the comic --------------------------------------------------------------------------
+  { const a = 7.6, el = scene(a, 15.2, 2);
+    titleBlock(el, a, 'Where does it come from?', 'Amira <span class="hl">follows it back</span>, layer by layer.');
+    const cw = 1560, chh = Math.round(cw * 340 / 900), img = h('img', 'abs', el); img.src = '../../assets/scenario.svg';
+    css(img, { left: (W - cw) / 2 + 'px', top: '340px', width: cw + 'px', height: chh + 'px' });
+    on(t => { const k = [0, 1, 2].map(i => eio(p(t, a + 1.6 + i * 1.9, .8))); const vis = (k[0] + k[1] + k[2]) / 3;
+      img.style.clipPath = `inset(0 ${100 - 100 * vis}% 0 0)`; });
+  }
+  // 3 · the lakehouse, drawn -----------------------------------------------------------------
+  { const a = 15.2, el = scene(a, 27.6, 3);
+    titleBlock(el, a, 'SolarSkies', 'A lakehouse that can <span class="hl">explain every number.</span>');
+    const s = svg(el, 0, 0, W, H);
+    const B = [ // x, y, w, h, label, caption, style
+      [128, 360, 260, 110, 'Monthly files', 'CSV, 8 batches', ''], [128, 540, 260, 110, 'Live API', 'iSolarCloud', ''],
+      [500, 420, 240, 150, 'Bronze', 'raw, append-only', ''], [820, 420, 240, 150, 'Silver', '7 quality rules', ''],
+      [1140, 420, 240, 150, 'Gold', 'business marts', 'hot'], [1460, 420, 300, 150, 'Superset', 'dashboards · DuckDB', ''],
+      [820, 650, 240, 110, 'Quarantine', '101 hours', 'alert']];
+    const parts = []; let at = a + 2.0;
+    B.forEach(([x, y, w, hh, l, c, st], i) => {
+      const col = st === 'hot' ? '#1E8FD6' : st === 'alert' ? '#C8433A' : '#1E1E1E';
+      if (st) { const f = h('div', 'abs', el); css(f, { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px', borderRadius: '18px', background: st === 'hot' ? 'var(--accent-fill)' : 'var(--alert-fill)', opacity: 0 }); parts.push([at + .5, k => f.style.opacity = k]); }
+      const r = path(s, `M${x + 18} ${y} H${x + w - 18} Q${x + w} ${y} ${x + w} ${y + 18} V${y + hh - 18} Q${x + w} ${y + hh} ${x + w - 18} ${y + hh} H${x + 18} Q${x} ${y + hh} ${x} ${y + hh - 18} V${y + 18} Q${x} ${y} ${x + 18} ${y}`,
+        { stroke: col, width: st === 'hot' ? 5 : 3, dash: st === 'alert' ? '14 10' : null });
+      const lb = h('div', 'box', el, `<p style="color:${st ? col : 'inherit'};font-weight:${st ? 700 : 400}">${l}</p><div class="cap">${c}</div>`);
+      css(lb, { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px' });
+      parts.push([at, k => draw(r, eio(k))]); parts.push([at + .45, k => pop(lb, k, 10)]);
+      at += i === 1 ? .35 : .75;
+    });
+    const A = [[388, 415, 500, 470], [388, 595, 500, 520], [740, 495, 820, 495], [1060, 495, 1140, 495], [1380, 495, 1460, 495]];
+    A.forEach(([x1, y1, x2, y2], i) => { const f = arrow(s, x1, y1, x2, y2); parts.push([a + 2.6 + i * .7, f]); });
+    const q = arrow(s, 940, 570, 940, 650, { stroke: '#C8433A', dash: '10 8' }); parts.push([a + 6.6, q]);
+    const qn = h('div', 'abs', el, 'fails a rule'); css(qn, { left: '958px', top: '588px', font: '400 26px Kalam', color: 'var(--alert)' }); parts.push([a + 7.0, k => pop(qn, k, 6)]);
+    const band = path(s, 'M500 812 H1760', { stroke: '#9A9A9A', width: 3, dash: '12 10' });
+    const bl = h('div', 'abs', el, 'governance: <b>lineage</b> · catalog · GDPR erasure · health checks');
+    css(bl, { left: '500px', top: '826px', font: '400 32px Kalam', color: 'var(--soft)' });
+    parts.push([a + 7.4, k => draw(band, eio(k))]); parts.push([a + 7.9, k => write(bl, eio(k))]);
+    const dot = h('div', 'abs', el); css(dot, { width: '22px', height: '22px', borderRadius: '50%', background: 'var(--accent)', marginLeft: '-11px', marginTop: '-11px' });
+    const route = [[258, 470], [500, 495], [740, 495], [820, 495], [1060, 495], [1140, 495], [1380, 495], [1460, 495], [1610, 495]];
+    on(t => { parts.forEach(([s0, f]) => f(p(t, s0, .6)));
+      const k = p(t, a + 9.0, 2.6); dot.style.opacity = k > 0 && k < 1 ? 1 : 0;
+      const seg = k * (route.length - 1), i = Math.min(route.length - 2, Math.floor(seg)), f2 = seg - i;
+      css(dot, { left: route[i][0] + (route[i + 1][0] - route[i][0]) * f2 + 'px', top: route[i][1] + (route[i + 1][1] - route[i][1]) * f2 + 'px' }); });
+  }
+  // 4 · real runs ------------------------------------------------------------------------------
+  { const a = 27.6, el = scene(a, 41.2, 4);
+    titleBlock(el, a, 'Every step leaves a trace', null);
+    const beats = [
+      { verb: 'Trace.', cap: 'Every write, from <span class="hl">version to version.</span>', rows: D.lineage, mark: -1 },
+      { verb: 'Quarantine.', cap: '<span class="hl">101 of 5,832</span> hours set aside, with the rule they broke.', rows: D.rejects, mark: D.rejects.length - 1 },
+      { verb: 'Watch.', cap: 'Health checks that <span class="hl">never stay silent.</span>', rows: D.health, mark: D.health.findIndex(r => r.includes('commit_guard')) },
+      { verb: 'Serve.', cap: 'Gold marts in <span class="hl">Superset.</span>', img: '../../assets/screenshots/dashboard.png' }];
+    const dur = 3.35;
+    beats.forEach((b, i) => {
+      const s0 = a + 1.0 + i * dur, wrap = h('div', 'abs', el); css(wrap, { inset: 0 });
+      const v = h('div', 'verb', wrap, b.verb); css(v, { top: '400px' });
+      const c = h('div', 'vcap', wrap, b.cap); css(c, { top: '530px' });
+      const n = h('div', 'abs mono', wrap, `${i + 1} / 4`); css(n, { left: '128px', top: '780px', fontSize: '26px', color: 'var(--grey)' });
+      const card = h('div', 'card', wrap); css(card, { left: '720px', top: '300px', width: '1072px', height: b.img ? '590px' : 'auto', padding: b.img ? '0' : '34px 26px' });
+      let rows = [];
+      if (b.img) { const im = h('img', '', card); im.src = b.img; css(im, { width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }); }
+      else rows = b.rows.map((r, j) => { const e = h('div', 'row', card, r.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+        if (/^ALERT/.test(r)) e.style.color = 'var(--alert)';
+        if (j === 0 && b.head) e.style.fontWeight = 600; return e; });
+      on(t => { const inn = p(t, s0, .5), out = i < 3 ? p(t, s0 + dur - .35, .35) : 0, vis = eo(inn) * (1 - out);
+        wrap.style.opacity = vis; wrap.style.visibility = vis > 0 ? 'visible' : 'hidden';
+        write(v, eio(p(t, s0 + .1, .6))); pop(c, p(t, s0 + .5, .5), 12);
+        const cd = eo(p(t, s0 + .05, .55)); card.style.transform = `translateX(${60 * (1 - cd)}px) rotate(${(i % 2 ? .8 : -.8) * cd}deg)`;
+        rows.forEach((e, j) => { pop(e, p(t, s0 + .45 + j * .11, .3), 8);
+          if (j === b.mark) e.style.background = p(t, s0 + 1.8, .4) > 0 ? `rgba(216,233,241,${eo(p(t, s0 + 1.8, .4))})` : 'transparent'; }); });
+    });
+  }
+  // 5 · measured, not promised -----------------------------------------------------------------
+  { const a = 41.2, el = scene(a, 49.0, 5);
+    titleBlock(el, a, 'Measured, not promised.', 'One 1 kWp plant · <span class="hl">Jan to Aug 2026</span> · Sfax');
+    const C = [[5832, 0, '', 'hourly rows checked', ''], [1.73, 2, ' %', 'set aside in quarantine', 'hot'], [137, 0, '', 'tests, run in CI', '']];
+    C.forEach(([v, dec, unit, lab, st], i) => {
+      const x = 128 + i * 572, card = h('div', 'card', el);
+      css(card, { left: x + 'px', top: '360px', width: '520px', height: '300px', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '0 44px',
+        background: st ? 'var(--accent-fill)' : '#fff', borderColor: st ? 'var(--accent)' : 'var(--ink)', borderWidth: st ? '5px' : '3px' });
+      const nm = h('div', 'num', card); nm.style.color = st ? 'var(--accent)' : 'var(--ink)';
+      const lb = h('div', '', card, lab); css(lb, { font: '400 36px/1.2 Kalam', color: 'var(--soft)', marginTop: '10px' });
+      on(t => { const s0 = a + 1.4 + i * .45; pop(card, p(t, s0, .5), 30);
+        const k = 1 - Math.pow(1 - p(t, s0 + .2, 1.6), 4); nm.textContent = (v * k).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + unit; });
+    });
+    ['No Java, no Spark', 'One laptop: Docker Compose + uv', 'Public on GitHub'].forEach((c, i) => {
+      const e = h('div', 'chip', el, c); css(e, { left: [128, 560, 1210][i] + 'px', top: '720px' });
+      on(t => pop(e, p(t, a + 3.8 + i * .3, .45), 12)); });
+    const note = h('div', 'abs', el, '<span class="al">Still open:</span> the winter ratio is above 1. The question went to the data owner.');
+    css(note, { left: '128px', top: '830px', font: '400 32px Kalam', color: 'var(--soft)' });
+    on(t => write(note, eio(p(t, a + 5.0, 1.0))));
+  }
+  // 6 · end card -------------------------------------------------------------------------------
+  { const a = 49.0, el = scene(a, 999, 6);
+    const logo = h('img', 'abs', el); logo.src = '../../assets/solarskies-logo.svg'; css(logo, { left: '760px', top: '250px', width: '140px', height: '140px' });
+    const name = h('div', 'abs', el, 'SolarSkies'); css(name, { left: '930px', top: '262px', font: '700 120px/1 Kalam', color: 'var(--title)' });
+    const ru = h('div', 'abs', el); css(ru, { left: '600px', top: '420px', width: '720px', height: '10px', borderTop: '4px solid var(--ink)', borderBottom: '2px solid var(--line)', boxSizing: 'border-box' });
+    const tag = h('div', 'abs', el, 'Every number, <span class="hl">traced.</span>'); css(tag, { left: 0, right: 0, top: '460px', textAlign: 'center', font: '400 64px/1.2 Kalam' });
+    const box = h('div', 'abs', el); css(box, { left: '510px', top: '610px', width: '900px', height: '96px', border: '3px solid var(--ink)', borderRadius: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', font: '600 38px "JetBrains Mono"' });
+    const url = 'github.com/ahmad-bensalah/SolarSkies', ut = h('span', '', box), car = h('span', '', box);
+    css(car, { display: 'inline-block', width: '3px', height: '42px', background: 'var(--accent)', marginLeft: '4px' });
+    const team = h('div', 'abs', el, 'Mohamed Yassine Abid · Ahmed Bensalah'); css(team, { left: 0, right: 0, top: '760px', textAlign: 'center', font: '400 36px Kalam', color: 'var(--grey)' });
+    on(t => { pop(logo, p(t, a + .4, .6), 20); write(name, eio(p(t, a + .6, .9))); ru.style.clipPath = `inset(0 ${100 - 100 * eio(p(t, a + 1.4, .6))}% 0 0)`;
+      write(tag, eio(p(t, a + 1.9, .9))); pop(box, p(t, a + 2.8, .4), 10);
+      ut.textContent = url.slice(0, Math.round(url.length * p(t, a + 3.1, 1.5))); car.style.opacity = (p(t, a + 2.8, .1) > 0 && Math.floor(t * 2) % 2 === 0) ? 1 : 0;
+      pop(team, p(t, a + 4.8, .6), 10); });
+  }
+}
+window.init = init;
+window.seek = t => { U.forEach(f => f(t)); };
+window.DURATION = 56;
+</script></body></html>
